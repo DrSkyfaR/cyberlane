@@ -740,6 +740,12 @@ base::Record<base::Json> Session::frame(double now, double seconds) {
   if (this->lanGiven) this->lan->listen(now);
   const bool open = this->net->status == NetStatus::open;
   if (this->wasOpen && !open) this->scripts->disconnected();
+  // What was asked for on a closed connection never arrived, and what was asked before it closed may not have: the
+  // player asks again. A room the server still has comes back with the reconnect, and is then shown.
+  if (!open) {
+    this->pending = base::none;
+    this->quickStarting = false;
+  }
   this->wasOpen = open;
   this->syncScriptKeys();
   const auto m = this->match;
