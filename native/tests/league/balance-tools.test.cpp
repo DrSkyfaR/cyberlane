@@ -468,7 +468,7 @@ CL_TEST("cli: --help, help, -h and no task print the usage; an unknown task is a
   for (const auto& args : base::Array<base::Array<std::string>>{{"--help"}, {"help"}, {"-h"}, {}}) {
     // The usage and nothing else: no match is started (the command used to start the completion run instead).
     // How fast it answers is measured by `npm run perf`.
-    const auto r = run(args, 180000, "the usage should print without starting any match");
+    const auto r = run(args, test::timeLimit(180000), "the usage should print without starting any match");
     test::equal(r->code, 0, base::cat(args.join(" "), ": ", r->err));
     test::ok(base::startsWith(r->out, "node packages/league/src/cli/scripts.ts <task>"), base::cat(args.join(" "), ": ", base::slice(r->out, 0, 80)));
     test::match(r->out, R"(Tasks\n {2}finish)");
