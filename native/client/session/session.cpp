@@ -898,6 +898,10 @@ base::Record<base::Json> Session::frame(double now, double seconds) {
   if (this->iface) this->iface->audio->syncUplink(now, this->builder->uplinkChannels(), this->builder->uplinkTransitions);
   if (this->iface) this->iface->audio->matchSeen = !this->startWaitsForScreen || this->screen == Screen::Match || this->screen == Screen::Result;
   if (this->iface) this->iface->audio->everyEvent = this->everyEventSounds;
+  if (this->iface) {
+    this->iface->startNoticesInTurn = this->startWaitsForScreen;
+    this->iface->onScreen = this->screen == Screen::Match || this->screen == Screen::Result;
+  }
   const auto parts = this->iface ? base::toJson(this->iface->frame(*fr, now)).asObject() : Json{};
   const auto o = this->orders->frame(now);
   const auto result = frame.clone();
