@@ -88,6 +88,8 @@ bool validUtf8(std::string_view bytes);
 std::string randomBytes(std::size_t n);
 /** Lower case of ASCII letters. */
 std::string lower(std::string_view text);
+/** A header's value without the blanks and tabs around it. */
+std::string_view trim(std::string_view text);
 /** True if a comma-separated header value has the token (case-insensitive): "keep-alive, Upgrade" has "upgrade". */
 bool hasToken(std::string_view value, std::string_view token);
 /** The text of an HTTP status ("Not Found" for 404). */

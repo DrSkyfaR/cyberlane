@@ -15,6 +15,11 @@ class Stream : public Pollable, public base::Self {
  public:
   /** Reads of 64 KiB one connection makes in one turn of the loop at most, so that a fast sender leaves the others time. */
   static constexpr int READS_PER_TURN = 4;
+  /**
+   * Milliseconds a connection that was refused or answered for the last time may take to end from the other side; then
+   * the socket is dropped. A peer that never closes would hold a descriptor for ever otherwise.
+   */
+  static constexpr double LINGER_TIMEOUT = 5000;
 
   ~Stream() override;
   Fd fd() override { return fd_; }

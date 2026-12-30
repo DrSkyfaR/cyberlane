@@ -329,23 +329,25 @@ CL_TEST("websocket: a client that pings and never reads cannot fill the server's
   const auto raw = RawClient::open(server.http);
   test::ok(runUntil([&] { return raw->upgraded(); }, 5000), "upgraded");
   raw->reading = false;
-  // 32 MiB of pings, more than the system's buffers on both ends hold; then an empty text, counted once all are taken.
+  // 32 MiB of pings, more than the system's buffers on both ends hold. The server takes a few and closes; what comes
+  // after that is dropped, and the client, which does not end, is dropped too.
   const std::string block = fullPings(64 * 1024 / 131);
   std::size_t blocks = 32 * 1024 * 1024 / block.size();
+  double backlog = 0;
   const auto pump = setInterval(
-      [raw, block, &blocks] {
+      [&server, raw, block, &blocks, &backlog] {
+        backlog = std::max(backlog, server.sockets[0]->bufferedAmount());
         while (raw->isOpen() && blocks > 0 && raw->buffered() < 4 * block.size()) {
           raw->send(block);
-          if (--blocks == 0) raw->send(std::string("\x81\x80\x11\x22\x33\x44", 6));
+          blocks--;
         }
       },
       1);
-  test::ok(runUntil([&] { return server.empties == 1; }, 60000), "the server took every ping");
+  test::ok(runUntil([&] { return server.closeCodes.length() == 1; }, 60000), "the server dropped the connection");
   clearInterval(pump);
   test::equal(server.sockets.length(), 1.0);
-  const double backlog = server.sockets[0]->bufferedAmount();
   test::ok(backlog <= 64 * 1024 + 131, "the unsent pongs stay bounded (" + std::to_string(backlog) + " bytes)");
-  test::equal(server.sockets[0]->readyState(), 1.0);
+  test::deepEqual(server.errors, base::Array<std::string>{"Too many control frames"});
   raw->end();
 }
 
