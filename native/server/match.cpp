@@ -206,6 +206,7 @@ void LiveMatch::loop() {
   double steps = 0;
   try {
     while (running && now >= nextAt && steps < maxCatchUp) {
+      if (now - nextAt > tickMs) stats->lateTicks++;
       tick();
       nextAt += tickMs;
       steps++;
@@ -218,6 +219,7 @@ void LiveMatch::loop() {
   }
   // Far behind (a stalled process): drop the backlog. A burst of catch-up ticks would only make it worse.
   if (now - nextAt > 250) {
+    stats->lateTicks += base::floor((now - nextAt) / tickMs);
     nextAt = now + tickMs;
     stats->lateResets++;
   }

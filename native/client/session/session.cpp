@@ -345,6 +345,9 @@ void Session::lanSwitch(std::string url, std::string tokenKey, double now) {
 }
 
 void Session::lanHome(double now, std::string notice, std::string error) {
+  // The own connection first: the match server waits a moment for every client to answer its farewell, and this one could
+  // not while stopHost waits for the server's end. The picture would stand still for that long.
+  this->net->close();
   this->lan->stopHost(now);
   this->lan->state = LanState::Off;
   this->lan->target = base::none;

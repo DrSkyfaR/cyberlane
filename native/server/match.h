@@ -119,8 +119,10 @@ struct MatchStats {
   double boundaryMsTotal;
   /** Times the loop fell so far behind that it dropped the backlog instead of fast-forwarding. */
   double lateResets;
+  /** Ticks that ran more than a tick late, and those of a dropped backlog: the sign of a machine that is too slow. */
+  double lateTicks;
 };
-CL_FIELDS(MatchStats, windows, commands, refused, boundaryMsMax, boundaryMsTotal, lateResets);
+CL_FIELDS(MatchStats, windows, commands, refused, boundaryMsMax, boundaryMsTotal, lateResets, lateTicks);
 
 CL_ENUM(LiveMatchWinnerName, A, B, draw);
 
@@ -132,7 +134,7 @@ class LiveMatch : public base::Self {
   double seed;
   base::Array<SeatPlan> seats;
   base::Ref<MatchStats> stats =
-      base::make<MatchStats>({.windows = 0, .commands = 0, .refused = 0, .boundaryMsMax = 0, .boundaryMsTotal = 0, .lateResets = 0});
+      base::make<MatchStats>({.windows = 0, .commands = 0, .refused = 0, .boundaryMsMax = 0, .boundaryMsTotal = 0, .lateResets = 0, .lateTicks = 0});
   /** True between start() and the end of the match (or stop()). */
   bool running = false;
   bool ended = false;

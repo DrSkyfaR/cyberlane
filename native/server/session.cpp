@@ -9,6 +9,15 @@ namespace cl::server {
 /** A connection whose send buffer holds more than this is skipped for views until it drains (then a full view). */
 constexpr double MAX_BUFFERED_BYTES = 512 * 1024;
 
+void deliver(base::Ref<net::WebSocket> ws, const std::string& text) {
+  if (ws->readyState() != net::WebSocket::OPEN) return;
+  if (ws->bufferedAmount() > MAX_UNSENT_BYTES) {
+    ws->terminate();
+    return;
+  }
+  ws->send(text);
+}
+
 Session::Session(std::string token, std::string name) : token(token) {
   this->name = name;
 }
@@ -20,7 +29,7 @@ bool Session::connected() {
 void Session::send(protocol::ServerMessage msg) {
   const auto ws = this->socket;
   if (!ws || ws->readyState() != 1) return;
-  ws->send(protocol::encodeMessage(base::create<protocol::ServerMessage>(msg)));
+  deliver(*ws, protocol::encodeMessage(base::create<protocol::ServerMessage>(msg)));
 }
 
 /** Sends a window's view, delta-encoded against the last one this connection received. `shared`: the match's. */

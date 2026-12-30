@@ -30,13 +30,15 @@ struct RoomServices {
   double maxMembers;
   /** The limits of the logs in `logDir`; none if absent. */
   base::Opt<base::Ref<MatchLogStore>> logStore = base::none;
+  /** Whether the server can take on this room's match now (its capacity); absent: always. */
+  base::Opt<base::Fn<bool(base::Ref<Room> room)>> admits = base::none;
   base::Opt<base::Fn<void(base::Ref<Room> room, base::Ref<LiveMatch> match)>> onMatchStart = base::none;
   base::Opt<base::Fn<void(base::Ref<Room> room, base::Ref<LiveMatch> match)>> onBoundary = base::none;
   base::Opt<base::Fn<void(base::Ref<Room> room, base::Ref<LiveMatch> match)>> onMatchEnd = base::none;
   /** A match of a queue room ended or was aborted; called before the room forgets who sat where. */
   base::Opt<base::Fn<void(base::Ref<Room> room, base::Ref<LiveMatch> match)>> onQueueMatchEnd = base::none;
 };
-CL_FIELDS(RoomServices, catalog, speed, clock, loading, logDir, nextSeed, log, maxMembers, logStore, onMatchStart, onBoundary, onMatchEnd,
+CL_FIELDS(RoomServices, catalog, speed, clock, loading, logDir, nextSeed, log, maxMembers, logStore, admits, onMatchStart, onBoundary, onMatchEnd,
           onQueueMatchEnd);
 
 /** The Program builds of packages/botclient/src/builds.ts that free seats get with the bot style "programs". */
@@ -110,6 +112,10 @@ class Room : public base::Self {
   /** The session that held each seat last during the match, also after it left (it is told the result). */
   base::Array<base::Null<base::Ref<Session>>> lastOnSeat = {};
   const std::string code;
+  /** The address (callers.h) the room was opened from: its rooms and matches count there. */
+  std::string openedFrom;
+  /** When a member last sent anything but a ping, or the match started or ended (base::nowMs). */
+  double activeAt = base::nowMs();
 
  private:
   const base::Ref<RoomServices> services;
@@ -145,6 +151,8 @@ class Room : public base::Self {
   base::Ref<protocol::RoomInfo> info(base::Ref<Session> viewer);
 
  private:
+  /** Gives a member the name the room shows: its own, with a number behind it if another member has that already. */
+  void nameMember(base::Ref<Session> s);
   base::Ref<protocol::SeatInfoHuman> humanInfo(base::Ref<Session> s, double seat);
 
  public:
@@ -164,6 +172,8 @@ class Room : public base::Self {
 
  public:
   void remove(base::Ref<Session> s);
+  /** A guest changed its name. */
+  void rename(base::Ref<Session> s, std::string name);
   base::Null<protocol::ErrorCode> configure(base::Ref<Session> by, std::string modeId, std::string mapId,
                                             base::Opt<protocol::BotStyle> bots = base::none,
                                             base::Opt<protocol::AutomationLevelName> automation = base::none);
