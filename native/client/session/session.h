@@ -48,6 +48,8 @@ CL_ENUM(SessionBots, default_, programs);
 
 /** lobby.ts FIGURE: the Operative last picked, kept for later rooms and quick matches. */
 inline const std::string FIGURE_KEY = "cyberlane.figure.v1";
+/** The guest name last typed, kept for the next start (the LAN checks read it there too). */
+inline const std::string NAME_KEY = "cyberlane.name";
 
 class Session {
  public:

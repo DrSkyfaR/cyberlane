@@ -111,6 +111,9 @@ Session::Session(base::Ref<Connection> net, base::Ref<Store> store, base::Opt<ba
   const auto picked = store->get(FIGURE_KEY);
   if (picked.has() && base::enumFrom<protocol::FigureId>(*picked).has()) this->figure = *picked;
   this->followFigure();
+  // The name of the last visit; an emptied one leaves the usual "Player".
+  const auto named = store->get(NAME_KEY);
+  if (named.has() && !base::trim(*named).empty()) this->name = *named;
   // Build orders saved while the menu knew no Operative were in force for none; the first that fits is, once.
   this->orders->adoptUnchosen();
 }
@@ -491,6 +494,7 @@ void Session::intent(PlayerIntent i, double now) {
   // ---- Outside a match (lobby.ts, the actions of renderHome and renderRoom)
   if (type == "SetName") {
     this->name = base::str(i.get("name").orElse(base::Json{}));
+    this->store->set(NAME_KEY, base::trim(this->name));
     return;
   }
   if (type == "SetCode") {
