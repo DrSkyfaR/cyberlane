@@ -68,6 +68,8 @@ class Session {
    * sets it for the engine, whose loading screen stands for seconds after the first view.
    */
   bool startWaitsForScreen = false;
+  /** Match::marksRouteEnd for every match: on in the game, off as the reference, whose tapes hold the click. */
+  bool marksRouteEnd = false;
 
   /**
    * Every event of a match has a sound of its own (AudioDirector::everyEvent). False as the reference, which sounds

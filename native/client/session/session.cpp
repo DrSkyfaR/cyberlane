@@ -248,6 +248,7 @@ void Session::lobby(protocol::ServerMessage msg) {
 void Session::startMatch(base::Ref<protocol::MatchStart> start) {
   this->start = start;
   this->match = base::create<Match>(start, base::create<ConnectionMatchLink>(this->net), this->settings);
+  this->match->marksRouteEnd = this->marksRouteEnd;
   this->match->guides =
       base::create<Guides>(start->map, start->team, this->match->nav, this->moveGuideProgress, this->firstCastProgress, this->desk->label("shop"));
   this->builder = base::create<FrameBuilder>(start);
