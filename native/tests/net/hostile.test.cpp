@@ -2,9 +2,17 @@
 // began, or sends more than anybody has a use for. Whatever it does, the server holds a bounded amount for it, for a
 // bounded time, and the others are served meanwhile.
 #include <algorithm>
+#include <ctime>
 #include <string>
+#ifdef _WIN32
+#include <windows.h>
+#else
+#include <sys/resource.h>
+#include <unistd.h>
+#endif
 
 #include "base/test.h"
+#include "net/http.h"
 #include "net/loop.h"
 #include "net/stream.h"
 #include "net/websocket.h"
@@ -13,6 +21,22 @@
 namespace cl::net {
 
 namespace {
+
+constexpr std::string_view HEALTH_REQUEST = "GET /healthz HTTP/1.1\r\nHost: 127.0.0.1\r\n\r\n";
+
+/** The processor time this process has used. std::clock() counts the time on the wall on Windows. */
+double cpuMs() {
+#ifdef _WIN32
+  FILETIME created{}, ended{}, kernel{}, user{};
+  GetProcessTimes(GetCurrentProcess(), &created, &ended, &kernel, &user);
+  const auto ms = [](const FILETIME& t) {
+    return (static_cast<double>(t.dwHighDateTime) * 4294967296.0 + static_cast<double>(t.dwLowDateTime)) / 10000.0;
+  };
+  return ms(kernel) + ms(user);
+#else
+  return static_cast<double>(std::clock()) * 1000.0 / static_cast<double>(CLOCKS_PER_SEC);
+#endif
+}
 
 /** One masked frame of a client; the mask is zero, so that the payload goes out as it is. */
 std::string clientFrame(int opcode, const std::string& payload) {
@@ -31,6 +55,12 @@ base::Array<std::string> serverFrames(const std::string& got, int opcode) {
     at += 2 + length;
   }
   return payloads;
+}
+
+std::size_t countOf(const std::string& text, std::string_view part) {
+  std::size_t n = 0;
+  for (std::size_t at = text.find(part); at != std::string::npos; at = text.find(part, at + part.size())) n++;
+  return n;
 }
 
 }  // namespace
@@ -164,6 +194,232 @@ CL_TEST("hostile: a client closed by policy sees code and reason") {
   test::ok(runUntil([&] { return c.closed && server.closeCodes.length() == 1; }, 2000), "closed on both ends");
   test::equal(c.code, CLOSE_POLICY);
   test::equal(c.reason, std::string("rate limit"));
+}
+
+// ---- HTTP connections -------------------------------------------------------------------------------------------------
+
+CL_TEST("hostile: a refused connection is dropped although the client never ends it") {
+  EchoServer server;
+  server.start();
+  EchoServer full;
+  full.refuseWith = "503";
+  full.start();
+  const auto noKey = RawClient::open(server.http, "GET /ws HTTP/1.1\r\nUpgrade: websocket\r\nConnection: Upgrade\r\n\r\n");
+  const auto broken = RawClient::open(server.http, "nonsense\r\n\r\n");
+  const auto last = RawClient::open(server.http, "GET /healthz HTTP/1.1\r\nConnection: close\r\n\r\n");
+  const auto refused = RawClient::open(full.http);
+  for (const auto& raw : {noKey, broken, last, refused}) raw->holding = true;
+  test::ok(runUntil([&] { return !noKey->got.empty() && !broken->got.empty() && !last->got.empty() && !refused->got.empty(); }, 2000), "answered");
+  test::equal(noKey->got.substr(0, 13), std::string("HTTP/1.1 400 "));
+  test::equal(broken->got.substr(0, 13), std::string("HTTP/1.1 400 "));
+  test::equal(last->got.substr(0, 13), std::string("HTTP/1.1 200 "));
+  test::equal(refused->got.substr(0, 13), std::string("HTTP/1.1 503 "));
+  test::equal(server.http->connections(), 3.0);
+  test::equal(full.http->connections(), 1.0);
+  test::ok(runUntil([&] { return server.http->connections() == 0 && full.http->connections() == 0; }, detail::Stream::LINGER_TIMEOUT + 2000),
+           "all dropped");
+  for (const auto& raw : {noKey, broken, last, refused}) raw->end();
+}
+
+CL_TEST("hostile: an upgrade nobody decides on ends with the request's time") {
+  const auto http = createServer(base::make<HttpServerOptions>({.requestTimeout = 200.0}));
+  base::Ref<Upgrade> undecided;
+  http->onUpgrade([&](base::Ref<HttpRequest> /*req*/, base::Ref<Upgrade> up) { undecided = up; });
+  http->listen(0, "127.0.0.1");
+  const auto raw = RawClient::open(http);
+  test::ok(runUntil([&] { return raw->ended; }, 2000), "closed");
+  test::ok(undecided, "it was asked");
+  bool accepted = false;
+  undecided->accept([&](base::Ref<WebSocket> /*ws*/) { accepted = true; });
+  test::equal(accepted, false);
+  http->close();
+}
+
+CL_TEST("hostile: a WebSocket leaves nothing behind in the HTTP server") {
+  EchoServer server;
+  server.start();
+  Client a(server.url());
+  Client b(server.url());
+  test::ok(runUntil([&] { return a.opened && b.opened; }, 5000), "opened");
+  test::equal(server.http->connections(), 0.0);
+}
+
+CL_TEST("hostile: connections above the limit are closed at once, and a place is free again when one ends") {
+  EchoServer server(base::make<HttpServerOptions>({.maxConnections = 3.0}));
+  server.start();
+  base::Array<base::Ref<RawClient>> silent{};
+  for (int i = 0; i < 5; i++) silent.push(RawClient::open(server.http, ""));
+  const auto open = [&] {
+    return silent.filter([](const base::Ref<RawClient>& raw) { return !raw->ended; });
+  };
+  test::ok(runUntil([&] { return open().length() == 3; }, 2000), "two are closed");
+  runFor(50);
+  test::equal(open().length(), 3.0);
+  test::equal(server.http->connections(), 3.0);
+  open()[0]->end();
+  test::ok(runUntil([&] { return server.http->connections() == 2; }, 2000), "one ended");
+  test::equal(awaitFetch(server.httpUrl("/healthz"))->status, 200.0);
+  for (const auto& raw : silent) raw->end();
+}
+
+CL_TEST("hostile: the limit for one address; a WebSocket handed out does not count") {
+  EchoServer server(base::make<HttpServerOptions>({.maxConnectionsPerAddress = 1.0}));
+  server.start();
+  Client c(server.url());
+  test::ok(runUntil([&] { return c.opened; }, 5000), "opened");
+  const auto silent = RawClient::open(server.http, "");
+  test::ok(runUntil([&] { return server.http->connections() == 1; }, 2000), "taken");
+  test::throws([&] { awaitFetch(server.httpUrl("/healthz")); }, "fetch");
+  test::equal(silent->ended, false);
+  silent->end();
+  test::ok(runUntil([&] { return server.http->connections() == 0; }, 2000), "ended");
+  test::equal(awaitFetch(server.httpUrl("/healthz"))->status, 200.0);
+}
+
+#ifndef _WIN32
+CL_TEST("hostile: without a free descriptor the listener waits instead of spinning, and goes on afterwards") {
+  EchoServer server;
+  server.start();
+  // The connections wait with the operating system until the loop runs; then no descriptor is left to take them.
+  base::Array<base::Ref<RawClient>> waiting{};
+  for (int i = 0; i < 4; i++) waiting.push(RawClient::open(server.http, HEALTH_REQUEST));
+  rlimit before{};
+  test::equal(getrlimit(RLIMIT_NOFILE, &before), 0);
+  const int next = dup(0);
+  test::ok(next >= 0, "a descriptor");
+  close(next);
+  rlimit none = before;
+  none.rlim_cur = static_cast<rlim_t>(next);
+  test::equal(setrlimit(RLIMIT_NOFILE, &none), 0);
+  const double cpu = cpuMs();
+  runFor(1000);
+  const double used = cpuMs() - cpu;
+  test::equal(setrlimit(RLIMIT_NOFILE, &before), 0);
+  test::equal(server.http->connections(), 0.0);
+  test::ok(used < 200, "the processor was not kept busy (" + std::to_string(used) + " ms of 1000)");
+  test::ok(runUntil([&] { return waiting.every([](const base::Ref<RawClient>& raw) { return raw->got.find("ok\n") != std::string::npos; }); }, 2000),
+           "all are served once there are descriptors again");
+  for (const auto& raw : waiting) raw->end();
+}
+#endif
+
+CL_TEST("hostile: headers that trickle in are cut off when the time for them is up") {
+  const auto http = createServer(base::make<HttpServerOptions>({.headerTimeout = 300.0}));
+  http->listen(0, "127.0.0.1");
+  const auto raw = RawClient::open(http, "GET / HTTP/1.1\r\nX: ");
+  const auto drip = setInterval([raw] { raw->send("x"); }, 20);
+  test::ok(runUntil([&] { return raw->ended; }, 1500), "closed although a byte came every 20 ms");
+  clearInterval(drip);
+  http->close();
+}
+
+CL_TEST("hostile: a server that did not ask for bodies refuses them before they come") {
+  EchoServer server(base::make<HttpServerOptions>({}));
+  server.start();
+  for (const std::string framing : {"Content-Length: 1", "Transfer-Encoding: chunked"}) {
+    const auto raw = RawClient::open(server.http, "POST /api/x HTTP/1.1\r\n" + framing + "\r\n\r\n");
+    test::ok(runUntil([&] { return raw->ended; }, 2000), "closed: " + framing);
+    test::equal(raw->got.substr(0, 13), std::string("HTTP/1.1 413 "), framing);
+  }
+  const auto none = RawClient::open(server.http, "POST /api/x HTTP/1.1\r\nContent-Length: 0\r\nConnection: close\r\n\r\n");
+  test::ok(runUntil([&] { return none->ended; }, 2000), "closed");
+  test::equal(none->got.substr(0, 13), std::string("HTTP/1.1 201 "));
+}
+
+CL_TEST("hostile: request lines without a method or an address, too many headers, an unknown coding") {
+  EchoServer server;
+  server.start();
+  std::string lines;
+  for (int i = 0; i < 101; i++) lines += "a:\r\n";
+  const base::Array<base::Array<std::string>> cases{
+      {"  HTTP/\r\n\r\n", "400"},
+      {" / HTTP/1.1\r\n\r\n", "400"},
+      {"GET  HTTP/1.1\r\n\r\n", "400"},
+      {"GET / HTTP/1.1\r\n" + lines + "\r\n", "431"},
+      {"GET / HTTP/1.1\r\nX: " + std::string(17 * 1024, 'x') + "\r\n\r\n", "431"},
+      {"POST / HTTP/1.1\r\nTransfer-Encoding: gzip\r\n\r\n", "501"},
+  };
+  for (const auto& c : cases) {
+    const auto raw = RawClient::open(server.http, c[0]);
+    test::ok(runUntil([&] { return raw->ended; }, 2000), "closed: " + c[0].substr(0, 40));
+    test::equal(raw->got.substr(0, 13), "HTTP/1.1 " + c[1] + " ", c[0].substr(0, 40));
+  }
+}
+
+CL_TEST("hostile: requests sent ahead are answered one after the other, in order") {
+  EchoServer server;
+  server.start();
+  std::string requests;
+  for (int i = 0; i < 2000; i++) requests += HEALTH_REQUEST;
+  const auto raw = RawClient::open(server.http, requests + "GET /last HTTP/1.1\r\nConnection: close\r\n\r\n");
+  test::ok(runUntil([&] { return raw->ended; }, 20000), "closed after the last");
+  test::equal(static_cast<double>(countOf(raw->got, "HTTP/1.1 200 OK\r\n")), 2000.0);
+  test::ok(raw->got.rfind("HTTP/1.1 404 ") > raw->got.rfind("HTTP/1.1 200 "), "the last answer is the last request's");
+}
+
+CL_TEST("hostile: a client that sends requests and never reads the answers is stopped and dropped") {
+  EchoServer server(base::make<HttpServerOptions>({.keepAliveTimeout = 500.0}));
+  server.start();
+  std::string block;
+  while (block.size() < 64 * 1024) block += HEALTH_REQUEST;
+  const auto raw = RawClient::open(server.http, block);
+  raw->reading = false;
+  std::size_t sent = block.size();
+  const auto pump = setInterval(
+      [&] {
+        while (raw->isOpen() && raw->buffered() < 4 * block.size()) {
+          raw->send(block);
+          sent += block.size();
+        }
+      },
+      1);
+  test::ok(runUntil([&] { return raw->ended; }, 20000), "dropped");
+  clearInterval(pump);
+  // What was taken is what the system's buffers hold and little more; a server without a limit takes all of it.
+  test::ok(sent < 64 * 1024 * 1024, "the server stopped reading (" + std::to_string(sent) + " bytes sent)");
+}
+
+CL_TEST("hostile: bytes that trickle in after many small chunks or a long header cost no more than any others") {
+  EchoServer server;
+  server.start();
+  std::string chunks;
+  for (int i = 0; i < 200000; i++) chunks += "1\r\nx\r\n";
+  const auto chunked = RawClient::open(server.http, "POST /api/x HTTP/1.1\r\nTransfer-Encoding: chunked\r\n\r\n" + chunks);
+  const auto blanks = RawClient::open(server.http, "POST /api/x HTTP/1.1\r\nX: " + std::string(16000, ' ') + "\r\nContent-Length: 200\r\n\r\n");
+  test::ok(runUntil([&] { return chunked->buffered() == 0 && blanks->buffered() == 0; }, 20000), "sent");
+  runFor(200);
+  const double cpu = cpuMs();
+  for (int i = 0; i < 200; i++) {
+    chunked->send("1\r\nx\r\n");
+    blanks->send("x");
+    runFor(1);
+  }
+  const double used = cpuMs() - cpu;
+  chunked->send("0\r\n\r\n");
+  test::ok(runUntil([&] { return !chunked->got.empty() && !blanks->got.empty(); }, 5000), "answered");
+  test::ok(chunked->got.find("{\"got\":200200}") != std::string::npos, "the body is whole");
+  test::ok(blanks->got.find("{\"got\":200}") != std::string::npos, "the other one too");
+  test::ok(used < 100, "200 small packets each took little time (" + std::to_string(used) + " ms together)");
+  chunked->end();
+  blanks->end();
+}
+
+CL_TEST("hostile: a chunked body in every way it can be cut into packets") {
+  EchoServer server;
+  server.start();
+  const std::string request = "POST /api/x HTTP/1.1\r\nTransfer-Encoding: chunked\r\n\r\n5;a=b\r\nhello\r\nA\r\n0123456789\r\n0\r\nT: 1\r\n\r\n" +
+                              std::string(HEALTH_REQUEST);
+  for (std::size_t size = 1; size < request.size(); size += 7) {
+    const auto raw = RawClient::open(server.http, "");
+    for (std::size_t at = 0; at < request.size(); at += size) {
+      raw->send(request.substr(at, size));
+      runOnce(0);
+      runOnce(0);
+    }
+    test::ok(runUntil([&] { return raw->got.find("ok\n") != std::string::npos; }, 5000), "the request after it is read too");
+    test::ok(raw->got.find("{\"got\":15}") != std::string::npos, "packets of " + std::to_string(size));
+    raw->end();
+  }
 }
 
 }  // namespace cl::net

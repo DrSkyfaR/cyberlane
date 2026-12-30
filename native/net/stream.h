@@ -39,7 +39,10 @@ class Stream : public Pollable, public base::Self {
   void write(std::string_view bytes);
   /** Closes the socket now; `onClosed` follows once. */
   void destroy();
-  /** Writes what is queued, then ends the writing side; the socket closes when the other side ends too (or `destroy`). */
+  /**
+   * Writes what is queued, then ends the writing side; the socket closes when the other side ends too (or `destroy`).
+   * Whoever calls it has a timer running that calls `destroy`: the other side may never end.
+   */
   void endAfterFlush();
   /** Takes the socket away from this stream without closing it (an upgrade hands it to a WebSocket). */
   Fd detach();
@@ -48,8 +51,13 @@ class Stream : public Pollable, public base::Self {
   virtual void onConnected() {}
   /** The connection could not be made. `onClosed` follows. */
   virtual void onConnectFailed(const std::string& /*why*/) {}
-  /** New bytes are in `in_`: called after every read, at most READS_PER_TURN times in one turn of the loop. */
+  /**
+   * New bytes are in `in_`: called after every read, at most READS_PER_TURN times in one turn of the loop, and no more
+   * in this turn once `wantsRead` says no.
+   */
   virtual void onInput() = 0;
+  /** Output that had to wait has been taken by the operating system, all of it. */
+  virtual void onDrained() {}
   /** The other side ended its writing side (or the connection broke: `broken`). The default closes the socket. */
   virtual void onEndOfInput(bool broken);
   /** The socket is closed; called once. */

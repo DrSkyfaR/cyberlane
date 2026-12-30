@@ -27,8 +27,13 @@ std::string lastSocketError();
 
 /** Opens a listening TCP socket; throws base::Error. Returns the socket and fills `port` with the port it got. */
 Fd listenTcp(const std::string& host, int port, int& boundPort);
-/** Accepts one connection, non-blocking; NO_FD if none is waiting. `address` gets the peer's address. */
+/** Accepts one connection, non-blocking; NO_FD if none is waiting or it failed. `address`: the peer's address. */
 Fd acceptTcp(Fd listener, std::string& address);
+/**
+ * True if the last socket call failed because the process or the machine has no descriptor or memory left for another
+ * socket. A connection that `acceptTcp` could not take for that reason waits on, and the listener stays readable.
+ */
+bool outOfSockets();
 /**
  * Starts a non-blocking connection to host:port (the name looked up first, blocking). Throws base::Error if the
  * name cannot be resolved or no socket can be made. The connection completes when the socket becomes writable.
