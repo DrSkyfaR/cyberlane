@@ -120,6 +120,10 @@ class Session {
   /** The scripts' revision the key list follows (the chosen package's keys). */
   double scriptKeysAt = -1;
   bool wasOpen = false;
+  /** The session token of the last welcome: another one means that the server does not know this player any more. */
+  base::Null<std::string> welcomedAs = base::none;
+  /** When the connection of a running match or a room to the own server on this computer was found closed. */
+  base::Null<double> serverLostAt = base::none;
 
  public:
   /** A game in the local network: hosting, joining, the hosts heard (lan.h). */
@@ -138,6 +142,13 @@ class Session {
   bool lanAsked = false;
   /** Joining: the host refused ("full", "version"); empty otherwise. */
   std::string lanRefused = "";
+
+  /** Home, without the match, the room and whatever was under way in them; nothing is sent. */
+  void dropToHome();
+  /** The own server on this computer is gone, and the match or the room with it: home, with the reason. */
+  void serverStopped();
+  /** Once per frame: the watch over the own server of a running match or a room, as lanStep's over a host's. */
+  void serverStep(double now);
 
   /** Leaves whatever is on the screen and goes to another server. */
   void lanSwitch(std::string url, std::string tokenKey, double now);

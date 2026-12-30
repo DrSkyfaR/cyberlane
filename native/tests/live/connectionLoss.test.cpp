@@ -1,5 +1,6 @@
-// What the menu does when the connection to the own match server breaks while a quick match is being set up, against
-// the native server over a real socket: the room must stay usable.
+// What the menu does when the connection to the own match server breaks, against the native server over a real socket:
+// while a quick match is being set up (the room must stay usable), and in a running match (a short interruption goes
+// on, a server that is gone ends the match with a message and the menu).
 #include "base/test.h"
 #include "client/seam/netTransport.h"
 #include "client/session/client.h"
@@ -91,12 +92,16 @@ struct Player {
   bool reaches(std::string name, double seconds = 20) {
     return until(seconds, [&] { return screen() == name; });
   }
+
+  std::string error() const { return client->session->status; }
 };
 
 void close(base::Ref<server::RunningServer> server) {
   server->close();
   net::runFor(50);
 }
+
+const char* const STOPPED = "match server on this computer stopped";
 
 }  // namespace
 
@@ -143,6 +148,76 @@ CL_TEST("quick play: asked for while there is no connection, it can be asked for
   p.send("QuickPlay");
   test::ok(p.reaches("Match"), p.screen());
   close(server);
+}
+
+CL_TEST("a running match goes on after a short interruption") {
+  const auto server = quietServer();
+  Player p(server->wsUrl);
+  test::ok(p.reaches("Home"));
+  p.send("QuickPlay");
+  test::ok(p.reaches("Match"));
+  p.wire->cut();
+  test::ok(p.until(5, [&] { return p.client->net->status != NetStatus::open; }), "the wire is cut");
+  test::equal(p.screen(), "Match", "the match stays on the screen");
+  test::ok(p.until(5, [&] { return p.client->net->welcomed; }), "connected again");
+  const double tick = p.frame["serverTick"].asNumber();
+  test::ok(p.until(10, [&] { return p.screen() == "Match" && p.frame["serverTick"].asNumber() > tick + 60; }), "the server's clock goes on");
+  test::equal(p.error(), "");
+  close(server);
+}
+
+CL_TEST("a running match whose server stops ends in the menu, which says why") {
+  const auto server = quietServer();
+  const double port = server->port;
+  Player p(server->wsUrl);
+  test::ok(p.reaches("Home"));
+  p.send("QuickPlay");
+  test::ok(p.reaches("Match"));
+  close(server);
+  test::ok(p.reaches("Home", 15), base::cat("back in the menu, not on ", p.screen()));
+  test::match(p.error(), STOPPED);
+  test::equal(p.frame["home"]["error"].asString(), p.error(), "the menu shows it");
+  test::equal(p.client->session->room.has(), false);
+
+  // The server is there again: Play works from the same menu.
+  const auto again = quietServer(port);
+  test::ok(p.until(15, [&] { return p.client->net->welcomed; }), "connected to the new server");
+  p.send("QuickPlay");
+  test::ok(p.reaches("Match"), p.screen());
+  close(again);
+}
+
+CL_TEST("a match left while its server is gone ends in the menu too, not in the room of that server") {
+  const auto server = quietServer();
+  Player p(server->wsUrl);
+  test::ok(p.reaches("Home"));
+  p.send("QuickPlay");
+  test::ok(p.reaches("Match"));
+  // Cut first: as with a server that crashed, no word about the room arrives any more.
+  p.wire->cut();
+  close(server);
+  test::ok(p.until(0.1, [&] { return p.client->net->status != NetStatus::open; }), "the wire is cut");
+  p.send("LeaveMatch");
+  p.until(0.05, [] { return false; });
+  test::equal(p.screen(), "Room", "left before the loss was certain");
+  test::ok(p.reaches("Home", 15), base::cat("back in the menu, not on ", p.screen()));
+  test::match(p.error(), STOPPED);
+  test::equal(p.client->session->room.has(), false);
+}
+
+CL_TEST("a server started again at once does not know the match: the menu says so") {
+  const auto server = quietServer();
+  const double port = server->port;
+  Player p(server->wsUrl);
+  test::ok(p.reaches("Home"));
+  p.send("QuickPlay");
+  test::ok(p.reaches("Match"));
+  // Back before the first retry (400 ms), so no connection is ever refused.
+  close(server);
+  const auto again = quietServer(port);
+  test::ok(p.reaches("Home", 15), base::cat("back in the menu, not on ", p.screen()));
+  test::match(p.error(), STOPPED);
+  close(again);
 }
 
 }  // namespace cl::client
