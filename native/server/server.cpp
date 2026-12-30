@@ -57,6 +57,13 @@ class StartServerObject : public RunningServer, public base::Self {
       if (patch->countdownMs.has()) loading->countdownMs = *patch->countdownMs;
     }
     const base::Opt<double> fixedSeed = options->seed;
+    base::Opt<base::Ref<MatchLogStore>> logStore = base::none;
+    if (options->logDir.has() && options->logDir->has()) {
+      const auto store = base::create<MatchLogStore>(**options->logDir, limits->maxMatchLogBytes, limits->maxLogBytes);
+      logStore = store;
+      if (!store->problem.empty()) log(base::cat(store->problem, ": matches are played without a log"));
+      if (store->deleted > 0) log(base::cat("deleted ", store->deleted, " old match logs to stay below the limit of all logs"));
+    }
     services = base::make<RoomServices>({
         .catalog = catalog,
         .speed = options->speed.orElse(1),
@@ -66,6 +73,7 @@ class StartServerObject : public RunningServer, public base::Self {
         .nextSeed = [fixedSeed]() { return fixedSeed.has() ? *fixedSeed : randomInt(1, 2147483647); },
         .log = log,
         .maxMembers = limits->maxMembersPerRoom,
+        .logStore = logStore,
         .onMatchStart = hooks->matchStart,
         .onBoundary = hooks->boundary,
         .onMatchEnd = hooks->matchEnd,
@@ -209,6 +217,8 @@ class StartServerObject : public RunningServer, public base::Self {
     if (patch->maxFrameBytes.has()) out->maxFrameBytes = *patch->maxFrameBytes;
     if (patch->reconnectGraceMs.has()) out->reconnectGraceMs = *patch->reconnectGraceMs;
     if (patch->heartbeatMs.has()) out->heartbeatMs = *patch->heartbeatMs;
+    if (patch->maxMatchLogBytes.has()) out->maxMatchLogBytes = *patch->maxMatchLogBytes;
+    if (patch->maxLogBytes.has()) out->maxLogBytes = *patch->maxLogBytes;
     return out;
   }
 
@@ -633,6 +643,8 @@ base::Ref<Limits> DEFAULT_LIMITS() {
       .maxFrameBytes = 56 * 1024,
       .reconnectGraceMs = 60000,
       .heartbeatMs = 20000,
+      .maxMatchLogBytes = 16.0 * 1024 * 1024,
+      .maxLogBytes = 1024.0 * 1024 * 1024,
   });
   return value;
 }

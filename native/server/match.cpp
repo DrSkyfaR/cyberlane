@@ -70,24 +70,26 @@ LiveMatch::LiveMatch(base::Ref<LiveMatchOptions> opts) {
   const double speed = opts->speed.orElse(1);
   tickMs = 1000 / (tickRate * speed);
   maxCatchUp = base::max(4, base::ceil(speed * 2));
-  if (opts->logFile.has() && opts->logFile->has() && !(**opts->logFile).empty()) {
-    const auto fingerprint = opts->content->fingerprint;
-    log = base::create<MatchLogWriter>(
-        **opts->logFile,
-        base::make<league::LogHeader>({
-            .type = "header",
-            .format = league::LOG_FORMAT,
-            .map = opts->content->mapId,
-            .mode = opts->content->modeId,
-            .seed = opts->seed,
-            .tickRate = ctx->rules->tickRate,
-            .windowTicks = ctx->windowTicks,
-            .content = base::make<league::LogHeaderContent>(
-                {.map = fingerprint->map, .balance = fingerprint->balance, .mode = fingerprint->mode, .pricing = fingerprint->pricing}),
-        }));
-  } else {
-    log = base::none;
-  }
+}
+
+/** The command log and its header; what keeps it from being written is in logError. */
+void LiveMatch::openLog() {
+  if (!opts->logFile.has() || !opts->logFile->has() || (**opts->logFile).empty()) return;
+  const auto fingerprint = content->fingerprint;
+  log = base::create<MatchLogWriter>(
+      **opts->logFile,
+      base::make<league::LogHeader>({
+          .type = "header",
+          .format = league::LOG_FORMAT,
+          .map = content->mapId,
+          .mode = content->modeId,
+          .seed = seed,
+          .tickRate = ctx->rules->tickRate,
+          .windowTicks = ctx->windowTicks,
+          .content = base::make<league::LogHeaderContent>(
+              {.map = fingerprint->map, .balance = fingerprint->balance, .mode = fingerprint->mode, .pricing = fingerprint->pricing}),
+      }),
+      opts->logStore.has() ? base::Null<base::Ref<MatchLogStore>>(*opts->logStore) : base::none);
 }
 
 base::Null<std::string> LiveMatch::logFile() {
@@ -111,6 +113,7 @@ base::Null<LiveMatchWinnerName> LiveMatch::winnerName() {
 void LiveMatch::start() {
   if (running || ended) return;
   running = true;
+  openLog();
   boundary(!shownStart);
   nextAt = clock->now() + tickMs;
   schedule();

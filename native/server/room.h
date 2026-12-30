@@ -28,13 +28,16 @@ struct RoomServices {
   base::Fn<double()> nextSeed;
   base::Fn<void(std::string line)> log;
   double maxMembers;
+  /** The limits of the logs in `logDir`; none if absent. */
+  base::Opt<base::Ref<MatchLogStore>> logStore = base::none;
   base::Opt<base::Fn<void(base::Ref<Room> room, base::Ref<LiveMatch> match)>> onMatchStart = base::none;
   base::Opt<base::Fn<void(base::Ref<Room> room, base::Ref<LiveMatch> match)>> onBoundary = base::none;
   base::Opt<base::Fn<void(base::Ref<Room> room, base::Ref<LiveMatch> match)>> onMatchEnd = base::none;
   /** A match of a queue room ended or was aborted; called before the room forgets who sat where. */
   base::Opt<base::Fn<void(base::Ref<Room> room, base::Ref<LiveMatch> match)>> onQueueMatchEnd = base::none;
 };
-CL_FIELDS(RoomServices, catalog, speed, clock, loading, logDir, nextSeed, log, maxMembers, onMatchStart, onBoundary, onMatchEnd, onQueueMatchEnd);
+CL_FIELDS(RoomServices, catalog, speed, clock, loading, logDir, nextSeed, log, maxMembers, logStore, onMatchStart, onBoundary, onMatchEnd,
+          onQueueMatchEnd);
 
 /** The Program builds of packages/botclient/src/builds.ts that free seats get with the bot style "programs". */
 base::Array<std::string> PROGRAM_BOT_ROTATION();

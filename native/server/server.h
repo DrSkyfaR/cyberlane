@@ -31,9 +31,12 @@ struct Limits {
   /** How long a session waits for a reconnect after its connection dropped. */
   double reconnectGraceMs;
   double heartbeatMs;
+  /** Bytes of one match log and of all together; 0: no limit. */
+  double maxMatchLogBytes;
+  double maxLogBytes;
 };
 CL_FIELDS(Limits, maxConnections, maxRooms, maxMembersPerRoom, messagesPerSecond, messageBurst, maxDrops, maxFrameBytes, reconnectGraceMs,
-          heartbeatMs);
+          heartbeatMs, maxMatchLogBytes, maxLogBytes);
 
 base::Ref<Limits> DEFAULT_LIMITS();
 
@@ -48,9 +51,11 @@ struct LimitsPatch {
   base::Opt<double> maxFrameBytes = base::none;
   base::Opt<double> reconnectGraceMs = base::none;
   base::Opt<double> heartbeatMs = base::none;
+  base::Opt<double> maxMatchLogBytes = base::none;
+  base::Opt<double> maxLogBytes = base::none;
 };
 CL_FIELDS(LimitsPatch, maxConnections, maxRooms, maxMembersPerRoom, messagesPerSecond, messageBurst, maxDrops, maxFrameBytes, reconnectGraceMs,
-          heartbeatMs);
+          heartbeatMs, maxMatchLogBytes, maxLogBytes);
 
 /** `Partial<LoadingTimes>`. */
 struct LoadingTimesPatch {

@@ -334,7 +334,8 @@ void Room::begin() {
                                                   .seats = plans,
                                                   .speed = services->speed,
                                                   .clock = services->clock,
-                                                  .logFile = logFile});
+                                                  .logFile = logFile,
+                                                  .logStore = services->logStore});
   opts->onView = [weak, deltas = base::create<protocol::SharedDeltas>()](double seat, protocol::Snapshot snapshot,
                                                                          base::Array<sim::ViewEvent> events) {
     if (const auto room = weak.lock())
@@ -472,7 +473,9 @@ void Room::ended(base::Ref<LiveMatch> m) {
   lastWinner = winner.has() ? base::enumFrom<RoomLastWinner>(base::str(*winner)) : base::none;
   const std::string how = m->aborted ? "aborted" : base::cat("winner ", m->winnerName().has() ? base::str(*m->winnerName()) : "null");
   const auto logFile = m->logFile();
-  const std::string where = logFile.has() && !logFile->empty() ? base::cat(", log ", *m->logFile()) : "";
+  const auto logError = m->logError();
+  const std::string where =
+      logFile.has() ? logError.has() ? base::cat(", log ", *logFile, " incomplete: ", *logError) : base::cat(", log ", *logFile) : std::string();
   services->log(base::cat("room ", code, ": match ended at tick ", m->world->tick, ", ", how, where));
   if (services->onMatchEnd.has()) (*services->onMatchEnd)(base::self(this), m);
   broadcast();

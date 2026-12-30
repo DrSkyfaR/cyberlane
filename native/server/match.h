@@ -77,6 +77,8 @@ struct LiveMatchOptions {
   base::Opt<base::Ref<MatchClock>> clock = base::none;
   /** Path of the command log, or null for none. */
   base::Opt<base::Null<std::string>> logFile = base::none;
+  /** The limits the log is held to; none if absent. */
+  base::Opt<base::Ref<MatchLogStore>> logStore = base::none;
   /** A human seat's view at a window boundary (and once more at the end of the match). */
   base::Opt<base::Fn<void(double seat, protocol::Snapshot snapshot, base::Array<sim::ViewEvent> events)>> onView = base::none;
   base::Opt<base::Fn<void(base::Ref<LiveMatch> match)>> onEnd = base::none;
@@ -86,7 +88,7 @@ struct LiveMatchOptions {
   /** An exception inside the tick loop; the match is ended as aborted. */
   base::Opt<base::Fn<void(base::Json err)>> onError = base::none;
 };
-CL_FIELDS(LiveMatchOptions, content, basis, seed, seats, speed, clock, logFile, onView, onEnd, onBoundary, onBotError, onError);
+CL_FIELDS(LiveMatchOptions, content, basis, seed, seats, speed, clock, logFile, logStore, onView, onEnd, onBoundary, onBotError, onError);
 
 struct SubmitResultTrue {
   bool ok = true;
@@ -143,7 +145,7 @@ class LiveMatch : public base::Self {
   base::Array<base::Null<base::Ref<bots::Bot>>> bots;
   base::Array<double> perWindow;
   const base::Ref<protocol::ShownDefinitions> definitions = base::create<protocol::ShownDefinitions>();
-  base::Null<base::Ref<MatchLogWriter>> log;
+  base::Null<base::Ref<MatchLogWriter>> log = base::none;
   base::Ref<LiveMatchOptions> opts;
   double tickMs;
   double maxCatchUp;
@@ -154,7 +156,9 @@ class LiveMatch : public base::Self {
 
  public:
   explicit LiveMatch(base::Ref<LiveMatchOptions> opts);
+  /** The command log, once the clock runs: a match that never started leaves no file. */
   base::Null<std::string> logFile();
+  /** Why the log is missing or incomplete, or null. */
   base::Null<std::string> logError();
   double window();
   base::Null<LiveMatchWinnerName> winnerName();
@@ -176,6 +180,7 @@ class LiveMatch : public base::Self {
   void advance(double ticks);
 
  private:
+  void openLog();
   void schedule();
   void clearTimer();
   void loop();
