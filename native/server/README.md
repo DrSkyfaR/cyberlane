@@ -75,8 +75,9 @@ running") and in `/status` (`lateTicks`, `lateResets`). More capacity is a secon
 directory of its own.
 
 Fixed: 40 messages a second per connection (a connection that keeps exceeding it is closed with code 1008), 24 KB of
-messages a second per connection and 64 KB per address, with 128 and 192 KB at once (a message beyond that is answered
-with `rateLimited` and its number, unread: a build of 48 KB takes up to 50 ms to read and price), 120 new
+messages a second per connection and 64 KB per address, with 128 and 192 KB within a few seconds and 56 KB of an address
+in one go, back a fifth of a second later (a message beyond that is answered with `rateLimited` and its number, unread:
+a build of 48 KB takes 15 to 25 ms to read and price on a Ryzen 7 5700X3D), 120 new
 connections and 1200 changes of rooms a minute per address (a start counts as ten), 10 s from the connection to the
 hello, 2 MB waiting for a connection that does not read. A player whose connection drops keeps the place in a room and
 the seat in a match for 60 s; without a room the session goes after 5 s.

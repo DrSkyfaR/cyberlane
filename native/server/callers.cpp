@@ -120,11 +120,12 @@ Caller::Caller(std::string address, base::Ref<CallerLimits> limits)
       wrongCodes(limits->wrongCodesPerMinute, limits->wrongCodesPerMinute),
       roomChanges(limits->roomChangesPerMinute, limits->roomChangesPerMinute / 10),
       bytes(limits->bytesPerMinute, limits->bytesBurst),
+      bytesAtOnce(limits->bytesAtOnce * 5 * 60, limits->bytesAtOnce),
       refusalLines(1, 1) {}
 
 bool Caller::idle() {
   return connections == 0 && newConnections.full() && newSessions.full() && wrongCodes.full() && roomChanges.full() && bytes.full() &&
-         refusalLines.full();
+         bytesAtOnce.full() && refusalLines.full();
 }
 
 Callers::Callers(base::Ref<CallerLimits> limits) : limits(limits) {}

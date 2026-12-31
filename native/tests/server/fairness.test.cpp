@@ -114,8 +114,10 @@ CL_TEST("work: builds beyond a player's share are refused with the number of the
     const double bytes = base::length(base::stringify(build));
     test::ok(bytes > 40000 && bytes < protocol::MAX_BUILD_MESSAGE_BYTES - 200, base::cat("a large build: ", bytes, " bytes"));
 
-    // Quote and commit of the largest build: what a purchase needs goes through at once.
+    // Quote and commit of the largest build, a purchase as the shop makes it: the commit after the quote's answer.
     ben->cmd(quote);
+    ben->until([&] { return ben->answeredCommands() == 1; }, 10000, "an answer for Ben");
+    sleep(200);
     ben->cmd(json({{"type", "commit"}, {"build", build}, {"quote", json({{"revision", 0}, {"cost", 1}})}}));
     ben->until([&] { return ben->answeredCommands() == 2; }, 10000, "answers for Ben");
     test::equal(answers(ben, "ack"), 2);
@@ -148,15 +150,21 @@ CL_TEST("work: several connections of one address share one budget") {
     base::Array<base::Ref<TestClient>> party;
     for (double i = 0; i < 4; i++) party.push(at(server, ANNA, "Anna"));
     // Not even in a room: what costs is the reading.
-    for (const auto& c : party)
-      for (double i = 0; i < 2; i++) c->cmd(quote);
-    for (const auto& c : party) c->until([&] { return c->answeredCommands() == 2; }, 10000, "answers");
     const auto read = [&] {
       double n = 0;
       for (const auto& c : party) n += c->received.filter([](auto r) { return r->msg["code"] == "notInRoom"; }).length();
       return n;
     };
-    test::ok(read() >= 4 && read() <= 5, base::cat(read(), " of 8 were read: 192 KB at once and a little that came back meanwhile"));
+    for (const auto& c : party)
+      for (double i = 0; i < 2; i++) c->cmd(quote);
+    for (const auto& c : party) c->until([&] { return c->answeredCommands() == 2; }, 10000, "answers");
+    test::ok(read() >= 1 && read() <= 2, base::cat(read(), " of 8 were read: in one go one of the largest builds, not all an address has saved up"));
+    for (double i = 0; i < 12; i++) {
+      sleep(210);
+      party[base::mod(i, 4)]->cmd(quote);
+    }
+    for (const auto& c : party) c->until([&] { return c->answeredCommands() == 5; }, 10000, "answers");
+    test::ok(read() >= 5 && read() <= 9, base::cat(read(), " of 20 were read: 192 KB and what came back meanwhile"));
     const auto ben = at(server, BEN, "Ben");
     ben->cmd(quote);
     ben->until([&] { return ben->answeredCommands() == 1; }, 5000, "Ben's answer");

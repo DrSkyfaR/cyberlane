@@ -66,7 +66,8 @@ class StartServerObject : public RunningServer, public base::Self {
                                           .wrongCodesPerMinute = limits->addressWrongCodesPerMinute,
                                           .roomChangesPerMinute = limits->addressRoomChangesPerMinute,
                                           .bytesPerMinute = limits->addressBytesPerSecond * 60,
-                                          .bytesBurst = limits->addressBytesBurst})) {
+                                          .bytesBurst = limits->addressBytesBurst,
+                                          .bytesAtOnce = limits->addressBytesAtOnce})) {
     this->host = options->host.orElse("127.0.0.1");
   }
 
@@ -393,6 +394,7 @@ class StartServerObject : public RunningServer, public base::Self {
     if (patch->bytesBurst.has()) out->bytesBurst = *patch->bytesBurst;
     if (patch->addressBytesPerSecond.has()) out->addressBytesPerSecond = *patch->addressBytesPerSecond;
     if (patch->addressBytesBurst.has()) out->addressBytesBurst = *patch->addressBytesBurst;
+    if (patch->addressBytesAtOnce.has()) out->addressBytesAtOnce = *patch->addressBytesAtOnce;
     if (patch->reconnectGraceMs.has()) out->reconnectGraceMs = *patch->reconnectGraceMs;
     if (patch->heartbeatMs.has()) out->heartbeatMs = *patch->heartbeatMs;
     if (patch->lobbyGraceMs.has()) out->lobbyGraceMs = *patch->lobbyGraceMs;
@@ -542,7 +544,8 @@ class StartServerObject : public RunningServer, public base::Self {
    */
   bool takeBytes(base::Ref<Connection> conn, const std::string& data) {
     const double bytes = static_cast<double>(data.size());
-    if (conn->bytes->has(bytes) && conn->caller->bytes.take(bytes)) {
+    if (conn->bytes->has(bytes) && conn->caller->bytesAtOnce.has(bytes) && conn->caller->bytes.take(bytes)) {
+      conn->caller->bytesAtOnce.take(bytes);
       conn->bytes->take(bytes);
       return true;
     }
@@ -982,6 +985,7 @@ base::Ref<Limits> DEFAULT_LIMITS() {
       .bytesBurst = 128 * 1024,
       .addressBytesPerSecond = 64 * 1024,
       .addressBytesBurst = 192 * 1024,
+      .addressBytesAtOnce = 56 * 1024,
       .reconnectGraceMs = 60000,
       .heartbeatMs = 20000,
       .lobbyGraceMs = 5000,

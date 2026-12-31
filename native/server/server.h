@@ -30,13 +30,17 @@ struct Limits {
   double maxFrameBytes;
   /**
    * Token buckets of bytes, per connection and per address, sustained per second and at once; 0 per second: no limit.
-   * One thread plays every match, and what a message costs it goes by its size: a build of 48 KB takes 20 to 50 ms to
-   * read and price, more than a tick has. The burst holds the largest build's quote and commit.
+   * One thread plays every match, and what a message costs it goes by its size: a build of 48 KB takes 15 to 25 ms to
+   * read and price on a Ryzen 7 5700X3D, most of the 33 ms a tick has. The burst holds the largest build's quote and
+   * commit. `addressBytesAtOnce` is what an address may send in one go, back a fifth of a second later: commands are
+   * played at the end of a window, and several of the largest builds in one window, saved up for, would hold every match
+   * up at once. 0: no such limit.
    */
   double bytesPerSecond;
   double bytesBurst;
   double addressBytesPerSecond;
   double addressBytesBurst;
+  double addressBytesAtOnce;
   /** How long a session in a room waits for a reconnect after its connection dropped. */
   double reconnectGraceMs;
   double heartbeatMs;
@@ -70,8 +74,8 @@ struct Limits {
   bool addressOneTeam;
 };
 CL_FIELDS(Limits, maxConnections, maxRooms, maxMembersPerRoom, messagesPerSecond, messageBurst, maxDrops, maxFrameBytes, bytesPerSecond, bytesBurst,
-          addressBytesPerSecond, addressBytesBurst, reconnectGraceMs, heartbeatMs, lobbyGraceMs, helloMs, maxSeats, maxAddressConnections,
-          maxAddressRooms, maxAddressSeats, addressConnectionsPerMinute, addressSessionsPerMinute, addressWrongCodesPerMinute,
+          addressBytesPerSecond, addressBytesBurst, addressBytesAtOnce, reconnectGraceMs, heartbeatMs, lobbyGraceMs, helloMs, maxSeats,
+          maxAddressConnections, maxAddressRooms, maxAddressSeats, addressConnectionsPerMinute, addressSessionsPerMinute, addressWrongCodesPerMinute,
           addressRoomChangesPerMinute, idleRoomMs, idleMatchMs, maxMatchLogBytes, maxLogBytes, startDelayMs, addressOneTeam);
 
 base::Ref<Limits> DEFAULT_LIMITS();
@@ -89,6 +93,7 @@ struct LimitsPatch {
   base::Opt<double> bytesBurst = base::none;
   base::Opt<double> addressBytesPerSecond = base::none;
   base::Opt<double> addressBytesBurst = base::none;
+  base::Opt<double> addressBytesAtOnce = base::none;
   base::Opt<double> reconnectGraceMs = base::none;
   base::Opt<double> heartbeatMs = base::none;
   base::Opt<double> lobbyGraceMs = base::none;
@@ -109,8 +114,8 @@ struct LimitsPatch {
   base::Opt<bool> addressOneTeam = base::none;
 };
 CL_FIELDS(LimitsPatch, maxConnections, maxRooms, maxMembersPerRoom, messagesPerSecond, messageBurst, maxDrops, maxFrameBytes, bytesPerSecond,
-          bytesBurst, addressBytesPerSecond, addressBytesBurst, reconnectGraceMs, heartbeatMs, lobbyGraceMs, helloMs, maxSeats, maxAddressConnections,
-          maxAddressRooms, maxAddressSeats, addressConnectionsPerMinute, addressSessionsPerMinute, addressWrongCodesPerMinute,
+          bytesBurst, addressBytesPerSecond, addressBytesBurst, addressBytesAtOnce, reconnectGraceMs, heartbeatMs, lobbyGraceMs, helloMs, maxSeats,
+          maxAddressConnections, maxAddressRooms, maxAddressSeats, addressConnectionsPerMinute, addressSessionsPerMinute, addressWrongCodesPerMinute,
           addressRoomChangesPerMinute, idleRoomMs, idleMatchMs, maxMatchLogBytes, maxLogBytes, startDelayMs, addressOneTeam);
 
 /** `Partial<LoadingTimes>`. */
