@@ -34,13 +34,30 @@ double displayAlias(base::Ref<Entity> e, double team);
 base::Opt<base::Ref<Entity>> resolveAlias(base::Ref<World> world, double team, double alias);
 
 /**
- * Snapshots owner appearance onto a newly spawned `wld.decoy` or `wld.clone` so enemy views never live-read
- * an unseen owner's state from fog, and swaps the enemy-team alias (always from fog, 50/50 PRNG when in sight)
- * so scripts cannot filter illusions via `e.id !== view.players[seat].entityId`.
+ * Snapshots owner appearance onto a newly spawned `wld.decoy` or `wld.clone` so enemy views never live-read an unseen
+ * owner's state from fog. The enemies get no handle for it before they see it (revealIllusion).
  */
 void setupIllusion(base::Ref<World> world, base::Ref<Entity> owner, base::Ref<Entity> illusion, base::Ref<SummonObject> obj);
 
-/** Drops entities marked as removed, keeping id order, and resyncs roster aliases once a player's illusions end. */
+/** True if enemies are shown the entity as its owner's Operative (`setupIllusion`). */
+bool isIllusion(base::Ref<Entity> e);
+
+/** True if `team` sees the entity now, and not as the Drone it is disguised as. */
+bool shownAsItself(base::Ref<Entity> e, double team);
+
+/** The kind `team` is shown `e` as: an illusion is an Operative to its enemies, a disguised Operative a Drone. */
+EntityKind shownKind(base::Ref<Entity> e, double team);
+
+/**
+ * The first time `team` sees an illusion of an enemy: hands out its handle so that no script can tell it from its owner
+ * by it. `ownerWasShown`: the team saw the owner (shownAsItself) already before this tick.
+ */
+void revealIllusion(base::Ref<World> world, base::Ref<Entity> illusion, double team, bool ownerWasShown);
+
+/** Gives an unseen Operative its public handle back once none of its illusions holds it any more. */
+void restoreRosterAliases(base::Ref<World> world);
+
+/** Drops entities marked as removed, keeping id order. */
 void sweepRemoved(base::Ref<World> world);
 
 base::Opt<base::Ref<Entity>> getEntity(base::Ref<World> world, double id);

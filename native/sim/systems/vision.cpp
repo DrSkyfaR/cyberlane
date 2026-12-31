@@ -28,7 +28,7 @@ static double attachedOwnerId(base::Ref<Entity> e);
 static double rawSeenBits(base::Ref<MatchContext> ctx, base::Ref<World> world, base::Ref<Entity> e, double reach,
                           base::Array<base::Ref<Entity>> smokes, double relayOwner);
 static double maskAttachedBits(base::Ref<World> world, base::Ref<Entity> e, double bits);
-static void ensureTeamAliases(base::Ref<World> world, base::Ref<Entity> e);
+static void ensureTeamAliases(base::Ref<World> world, base::Ref<Entity> e, base::Opt<base::Array<bool>> ownersShown = base::none);
 
 static bool hidesInCover(base::Ref<Entity> e) {
   return e->kind == EntityKind::operative || e->kind == EntityKind::drone || e->kind == EntityKind::neutral;
@@ -249,8 +249,15 @@ static double maskAttachedBits(base::Ref<World> world, base::Ref<Entity> e, doub
   return masked;
 }
 
-static void ensureTeamAliases(base::Ref<World> world, base::Ref<Entity> e) {
+/** `ownersShown`: by seat, whether the enemies saw the player's Operative before this tick; absent: as they see it now. */
+static void ensureTeamAliases(base::Ref<World> world, base::Ref<Entity> e, base::Opt<base::Array<bool>> ownersShown) {
   if (!e->alive || e->removed) return;
+  if (const double opp = e->team == 0 ? 1 : 0; e->alias[opp] == 0 && seenByTeam(e, opp) && isIllusion(e)) {
+    const auto owner = getEntity(world, e->srcId);
+    const bool shown = owner && (ownersShown.has() ? (*ownersShown)[owner->seat] : shownAsItself(*owner, opp));
+    revealIllusion(world, e, opp, shown);
+    return;
+  }
   if (e->team != 0 && base::bitAnd(e->seenBy, 1) != 0) {
     if (e->alias[0] == 0) grantAlias(world, e, 0);
     if (isDisguisedFrom(e, 0) && e->disguiseAlias[0] == 0) grantDisguiseAlias(world, e, 0);
@@ -296,6 +303,10 @@ void updateVision(base::Ref<MatchContext> ctx, base::Ref<World> world) {
   const base::Array<base::Ref<Entity>> smokes = collectVisionZonesResult->smokes;
   const base::Array<base::Ref<Entity>> brushes = collectVisionZonesResult->brushes;
   for (double i = 0; i < list.length(); i++) updateEntityCover(grid, world->tick, list[i], brushes);
+  const auto ownersShown = world->players.map([&](base::Ref<Player> p) {
+    const auto owner = getEntity(world, p->entityId);
+    return owner && shownAsItself(*owner, p->team == 0 ? 1 : 0);
+  });
   // The Relay (M5): its holder sees everything that stands in the trench area and is not hidden. Cover, stealth
   // and smoke hide from it as they do from any source outside the patch, and it does not reveal hidden traps.
   const double relayOwner = world->relay->owner;
@@ -308,8 +319,9 @@ void updateVision(base::Ref<MatchContext> ctx, base::Ref<World> world) {
   for (double i = 0; i < list.length(); i++) {
     const auto e = list[i];
     e->seenBy = maskAttachedBits(world, e, e->seenBy);
-    ensureTeamAliases(world, e);
+    ensureTeamAliases(world, e, ownersShown);
   }
+  restoreRosterAliases(world);
 }
 
 }  // namespace cl::sim

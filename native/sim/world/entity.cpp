@@ -1,6 +1,9 @@
 // Entity construction and bookkeeping (ids, aliases, removal).
 #include "sim/world/entity.h"
 
+#include "sim/math/hash.h"
+#include "sim/math/prng.h"
+
 namespace cl::sim {
 
 static base::Ref<Entity> blankEntity(double id, EntityKind kind, std::string subtype, Team team, double x, double y);
@@ -253,9 +256,8 @@ static void pruneLive(base::Array<base::Ref<Entity>> list) {
 }
 
 /**
- * Snapshots owner appearance onto a newly spawned `wld.decoy` or `wld.clone` so enemy views never live-read
- * an unseen owner's state from fog, and swaps the enemy-team alias (always from fog, 50/50 PRNG when in sight)
- * so scripts cannot filter illusions via `e.id !== view.players[seat].entityId`.
+ * Snapshots owner appearance onto a newly spawned `wld.decoy` or `wld.clone` so enemy views never live-read an unseen
+ * owner's state from fog. The enemies get no handle for it before they see it (revealIllusion).
  */
 void setupIllusion(base::Ref<World> world, base::Ref<Entity> owner, base::Ref<Entity> illusion, base::Ref<SummonObject> obj) {
   if (owner->kind != EntityKind::operative || owner->seat < 0) return;
@@ -274,30 +276,80 @@ void setupIllusion(base::Ref<World> world, base::Ref<Entity> owner, base::Ref<En
       .radius = owner->radius,
       .buffs = buffs,
   });
-  const double opp = owner->team == 0 ? 1 : 0;
-  grantAlias(world, illusion, opp);
-  const double coin =
-      base::bitAnd(base::ushr(base::bitXor(base::bitXor(world->seed * 2654435761, world->tick * 40503), illusion->id * 12289), 15), 1);
-  const auto swap = !seenByTeam(owner, opp) || coin == 1;
-  if (swap && owner->alias[opp] != 0 && illusion->alias[opp] != 0) {
-    const auto aOwner = owner->alias[opp];
-    const auto aIll = illusion->alias[opp];
-    owner->alias.set(opp, aIll);
-    illusion->alias.set(opp, aOwner);
-    world->teams[opp]->entityOfAlias.set(aIll, owner->id);
-    world->teams[opp]->entityOfAlias.set(aOwner, illusion->id);
+  illusion->aliveSince = world->tick;
+}
+
+/** True if enemies are shown the entity as its owner's Operative (`setupIllusion`). */
+bool isIllusion(base::Ref<Entity> e) {
+  return e->obj && e->obj->is<SummonObject>() && e->obj->as<SummonObject>()->illusion.has();
+}
+
+bool shownAsItself(base::Ref<Entity> e, double team) {
+  return seenByTeam(e, team) && !isDisguisedFrom(e, team);
+}
+
+EntityKind shownKind(base::Ref<Entity> e, double team) {
+  if (e->team == team) return e->kind;
+  if (isDisguisedFrom(e, team)) return EntityKind::drone;
+  return isIllusion(e) ? EntityKind::operative : e->kind;
+}
+
+/** A coin that nobody can work out from the tick, the ids and the coins before it, as every one is a new mix of the seed. */
+static bool illusionCoin(base::Ref<World> world, base::Ref<Entity> illusion, double team) {
+  const auto h = createHasher();
+  h->int_(world->seed);
+  h->int_(world->tick);
+  h->int_(illusion->id);
+  h->int_(team);
+  return createPrng(base::parseInt(base::slice(h->digest(), 0, 8), 16))->next() < 0.5;
+}
+
+/**
+ * The first time `team` sees an illusion of an enemy: it gets a handle, and it is settled which of the two bodies carries
+ * the one the team already knew. Nothing but what the team saw may follow from that:
+ * - the owner is out of its sight (or in it as a Drone): the illusion, as the owner would if it came into sight;
+ * - the owner has been in sight and the illusion joins it: the owner, a body in sight never changes its handle;
+ * - both appear at once, or the illusion was cast in sight: a coin decides.
+ */
+void revealIllusion(base::Ref<World> world, base::Ref<Entity> illusion, double team, bool ownerWasShown) {
+  const auto fresh = grantAlias(world, illusion, team);
+  const auto owner = getEntity(world, illusion->srcId);
+  if (!owner || owner->alias[team] == 0) return;
+  const bool castNow = world->tick - illusion->aliveSince <= 1;
+  if (shownAsItself(*owner, team) && ((ownerWasShown && !castNow) || !illusionCoin(world, illusion, team))) return;
+  const auto known = owner->alias[team];
+  owner->alias.set(team, fresh);
+  illusion->alias.set(team, known);
+  world->teams[team]->entityOfAlias.set(fresh, owner->id);
+  world->teams[team]->entityOfAlias.set(known, illusion->id);
+}
+
+/**
+ * An Operative whose illusion took over its public handle (PlayerInfo.entityId) takes it back once no illusion holds it
+ * any more, and only while the enemies do not see the Operative: neither the end of an illusion they did not see nor a
+ * handle that changes before their eyes tells them which body is the real one.
+ */
+void restoreRosterAliases(base::Ref<World> world) {
+  for (double i = 0; i < world->players.length(); i++) {
+    const auto p = world->players[i];
+    const double opp = p->team == 0 ? 1 : 0;
+    const auto roster = p->rosterAlias[opp];
+    const auto handles = world->teams[opp]->entityOfAlias;
+    const auto owner = getEntity(world, p->entityId);
+    if (!owner || owner->alias[opp] == roster || shownAsItself(*owner, opp) || handles.has(roster)) continue;
+    handles.del(owner->alias[opp]);
+    owner->alias.set(opp, roster);
+    handles.set(roster, owner->id);
   }
 }
 
-/** Drops entities marked as removed, keeping id order, and resyncs roster aliases once a player's illusions end. */
+/** Drops entities marked as removed, keeping id order. */
 void sweepRemoved(base::Ref<World> world) {
   const auto list = world->entities;
   double w = 0;
-  bool sweptIllusion = false;
   for (double r = 0; r < list.length(); r++) {
     const auto e = list[r];
     if (e->removed) {
-      if (e->kind == EntityKind::drone && (e->subtype == "decoy" || e->subtype == "clone")) sweptIllusion = true;
       world->byId.del(e->id);
       if (e->alias[0] != 0) world->teams[0]->entityOfAlias.del(e->alias[0]);
       if (e->alias[1] != 0) world->teams[1]->entityOfAlias.del(e->alias[1]);
@@ -308,26 +360,6 @@ void sweepRemoved(base::Ref<World> world) {
     }
   }
   list.setLength(w);
-  if (sweptIllusion) {
-    for (double i = 0; i < world->players.length(); i++) {
-      const auto p = world->players[i];
-      bool hasLive = false;
-      for (double k = 0; k < list.length(); k++) {
-        const auto u = list[k];
-        if (u->alive && !u->removed && u->kind == EntityKind::drone && (u->subtype == "decoy" || u->subtype == "clone") && u->srcId == p->entityId) {
-          hasLive = true;
-          break;
-        }
-      }
-      if (!hasLive) {
-        const auto owner = getEntity(world, p->entityId);
-        if (owner) {
-          p->rosterAlias.set(0, owner->alias[0]);
-          p->rosterAlias.set(1, owner->alias[1]);
-        }
-      }
-    }
-  }
   pruneLive(world->barriers);
   pruneLive(world->tempWalls);
   pruneLive(world->smokes);
