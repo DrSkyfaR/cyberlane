@@ -6,6 +6,7 @@
 #include "sim/programs/types.h"
 #include "sim/systems/commands.h"
 #include "sim/systems/drones.h"
+#include "sim/systems/objectives.h"
 #include "sim/view/view.h"
 #include "sim/world/entity.h"
 #include "tests/sim/helpers.h"
@@ -200,6 +201,40 @@ CL_TEST("illusions: one cast, and ended, out of sight leaves no trace in the oth
   }
 }
 
+CL_TEST("illusions: the next unit in sight has the same handle whether a lone body was the owner or its illusion") {
+  const auto nextHandle = [](base::Ref<Scene> s) {
+    const auto drone = createDrone(s->ctx, s->world, 1, 0, DroneType::melee, 41, 20);
+    run(s, 1);
+    return aliasFor(s, A, drone);
+  };
+  const auto lone = castUnseen(decoy());
+  const auto real = castUnseen(decoy());
+  place(lone, operative(lone, A), 40, 20);
+  place(real, operative(real, A), 40, 20);
+  place(lone, illusionOf(lone), 43, 20);
+  place(real, operative(real, B), 43, 20);
+  test::equal(bodies(lone, A, B)[0]->id, bodies(real, A, B)[0]->id);
+  test::equal(nextHandle(lone), nextHandle(real), "no handle is missing between the illusion and the next Drone");
+  // The other body, later: from here on both worlds show two bodies.
+  place(lone, operative(lone, B), 45, 20);
+  place(real, illusionOf(real), 45, 20);
+  test::equal(displayAlias(operative(lone, B), 0), displayAlias(illusionOf(real), 0), "whoever comes second");
+
+  // The same if the owner is in sight as a Drone: the views count on without a gap, and the Drone's end shows no other.
+  const auto s = duel(5);
+  place(s, operative(s, A), 40, 20);
+  place(s, operative(s, B), 45, 20);
+  equip(s, B,
+        {active("guise", {base::JsonObject{{"block", "vis.disguise"}, {"as", "melee"}, {"seconds", 6}}, decoy()}), active("shield", {shield()})});
+  const double before = s->world->teams[0]->nextAlias;
+  cast(s, B, "guise", base::make<CastOptions>({.x = 40, .y = 20}), 1);
+  test::equal(displayAlias(operative(s, B), 0), before, "the Drone it seems to be is the next in sight");
+  test::equal(nextHandle(s), before + 1);
+  cast(s, B, "shield", base::make<CastOptions>({}), 1);
+  test::equal(bodies(s, A, B).length(), 2, "undisguised, both bodies are Operatives");
+  test::ok(bodies(s, A, B).every([](base::Ref<EntityView> e) { return e->id > 0; }), "and each has a handle");
+}
+
 CL_TEST("illusions: the end of one that was seen and left does not show, and its owner comes back under the roster's handle") {
   const auto s = castUnseen(decoy(3));
   const double roster = rosterHandle(s, A, B);
@@ -219,6 +254,21 @@ CL_TEST("illusions: the end of one that was seen and left does not show, and its
   place(s, operative(s, B), 45, 20);
   test::equal(bodies(s, A, B)[0]->id, roster, "out of sight it took its handle back");
   test::ok(!resolveAlias(s->world, 0, other), "the other one names nothing any more");
+}
+
+CL_TEST("disguise: a buff picked up is told under the Drone's handle") {
+  const auto s = duel(5);
+  place(s, operative(s, A), 40, 20);
+  place(s, operative(s, B), 45, 20);
+  equip(s, B, {active("guise", {base::JsonObject{{"block", "vis.disguise"}, {"as", "melee"}, {"seconds", 6}}})});
+  cast(s, B, "guise", base::make<CastOptions>({}), 1);
+  const double drone = displayAlias(operative(s, B), 0);
+  test::notEqual(drone, rosterHandle(s, A, B));
+  dropPickup(s->ctx, s->world, "BITE", 45, 20, 0, -1);
+  run(s, 1);
+  const auto told = s->world->teamEvents[0].filter([](ViewEvent e) { return e.is<ViewEventPickup>(); });
+  test::equal(told.length(), 1);
+  test::equal(told[0].as<ViewEventPickup>()->entity, drone);
 }
 
 CL_TEST("casts: a refusal from far away is the same for a body and its illusion, for a Drone and a disguise") {

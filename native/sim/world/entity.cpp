@@ -208,15 +208,18 @@ double grantDisguiseAlias(base::Ref<World> world, base::Ref<Entity> e, double te
   return e->disguiseAlias[team];
 }
 
-/** Removes any active disguise aliases when vis.disguise ends or breaks. */
+/**
+ * Removes any active disguise aliases when vis.disguise ends or breaks. A body in sight whose public handle an illusion
+ * carries (revealIllusion) goes on under the one it had as a Drone.
+ */
 void clearDisguiseAliases(base::Ref<World> world, base::Ref<Entity> e) {
-  if (e->disguiseAlias[0] != 0) {
-    world->teams[0]->entityOfAlias.del(e->disguiseAlias[0]);
-    e->disguiseAlias.set(0, 0);
-  }
-  if (e->disguiseAlias[1] != 0) {
-    world->teams[1]->entityOfAlias.del(e->disguiseAlias[1]);
-    e->disguiseAlias.set(1, 0);
+  for (const double team : {0, 1}) {
+    if (e->disguiseAlias[team] == 0) continue;
+    if (e->alias[team] == 0 && seenByTeam(e, team))
+      e->alias.set(team, e->disguiseAlias[team]);
+    else
+      world->teams[team]->entityOfAlias.del(e->disguiseAlias[team]);
+    e->disguiseAlias.set(team, 0);
   }
 }
 
@@ -227,7 +230,7 @@ bool isDisguisedFrom(base::Ref<Entity> e, double team) {
 
 /** Handle under which `team` sees `e` right now (disguise alias while hidden as a Drone, otherwise real alias). */
 double displayAlias(base::Ref<Entity> e, double team) {
-  if (isDisguisedFrom(e, team) && e->disguiseAlias[team] != 0) {
+  if (e->disguiseAlias[team] != 0 && (isDisguisedFrom(e, team) || e->alias[team] == 0)) {
     return e->disguiseAlias[team];
   }
   return e->alias[team];
@@ -307,21 +310,43 @@ static bool illusionCoin(base::Ref<World> world, base::Ref<Entity> illusion, dou
 /**
  * The first time `team` sees an illusion of an enemy: it gets a handle, and it is settled which of the two bodies carries
  * the one the team already knew. Nothing but what the team saw may follow from that:
- * - the owner is out of its sight (or in it as a Drone): the illusion, as the owner would if it came into sight;
+ * - the owner is out of its sight (or in it as a Drone): the illusion, as the owner would if it came into sight. No new
+ *   handle is used up, or the one missing in front of the next unit would give the illusion away; the owner gets one
+ *   when it is seen itself (grantOwnAlias);
  * - the owner has been in sight and the illusion joins it: the owner, a body in sight never changes its handle;
  * - both appear at once, or the illusion was cast in sight: a coin decides.
  */
 void revealIllusion(base::Ref<World> world, base::Ref<Entity> illusion, double team, bool ownerWasShown) {
-  const auto fresh = grantAlias(world, illusion, team);
   const auto owner = getEntity(world, illusion->srcId);
-  if (!owner || owner->alias[team] == 0) return;
+  const double known = owner ? owner->alias[team] : 0;
+  const auto handles = world->teams[team]->entityOfAlias;
+  if (known != 0 && !shownAsItself(*owner, team)) {
+    owner->alias.set(team, 0);
+    illusion->alias.set(team, known);
+    handles.set(known, illusion->id);
+    return;
+  }
+  const auto fresh = grantAlias(world, illusion, team);
+  if (known == 0) return;
   const bool castNow = world->tick - illusion->aliveSince <= 1;
-  if (shownAsItself(*owner, team) && ((ownerWasShown && !castNow) || !illusionCoin(world, illusion, team))) return;
-  const auto known = owner->alias[team];
+  if ((ownerWasShown && !castNow) || !illusionCoin(world, illusion, team)) return;
   owner->alias.set(team, fresh);
   illusion->alias.set(team, known);
-  world->teams[team]->entityOfAlias.set(fresh, owner->id);
-  world->teams[team]->entityOfAlias.set(known, illusion->id);
+  handles.set(fresh, owner->id);
+  handles.set(known, illusion->id);
+}
+
+/** The handle of a unit `team` sees as itself: an Operative without one takes its public handle if no illusion holds that. */
+void grantOwnAlias(base::Ref<World> world, base::Ref<Entity> e, double team) {
+  if (e->alias[team] != 0) return;
+  const auto handles = world->teams[team]->entityOfAlias;
+  const double roster = e->kind == EntityKind::operative && e->seat >= 0 ? world->players[e->seat]->rosterAlias[team] : 0;
+  if (roster == 0 || handles.has(roster)) {
+    grantAlias(world, e, team);
+    return;
+  }
+  e->alias.set(team, roster);
+  handles.set(roster, e->id);
 }
 
 /**
@@ -337,7 +362,7 @@ void restoreRosterAliases(base::Ref<World> world) {
     const auto handles = world->teams[opp]->entityOfAlias;
     const auto owner = getEntity(world, p->entityId);
     if (!owner || owner->alias[opp] == roster || shownAsItself(*owner, opp) || handles.has(roster)) continue;
-    handles.del(owner->alias[opp]);
+    if (owner->alias[opp] != 0) handles.del(owner->alias[opp]);
     owner->alias.set(opp, roster);
     handles.set(roster, owner->id);
   }

@@ -258,13 +258,12 @@ static void ensureTeamAliases(base::Ref<World> world, base::Ref<Entity> e, base:
     revealIllusion(world, e, opp, shown);
     return;
   }
-  if (e->team != 0 && base::bitAnd(e->seenBy, 1) != 0) {
-    if (e->alias[0] == 0) grantAlias(world, e, 0);
-    if (isDisguisedFrom(e, 0) && e->disguiseAlias[0] == 0) grantDisguiseAlias(world, e, 0);
-  }
-  if (e->team != 1 && base::bitAnd(e->seenBy, 2) != 0) {
-    if (e->alias[1] == 0) grantAlias(world, e, 1);
-    if (isDisguisedFrom(e, 1) && e->disguiseAlias[1] == 0) grantDisguiseAlias(world, e, 1);
+  for (const double team : {0, 1}) {
+    if (e->team == team || !seenByTeam(e, team)) continue;
+    if (!isDisguisedFrom(e, team))
+      grantOwnAlias(world, e, team);
+    else if (e->disguiseAlias[team] == 0)
+      grantDisguiseAlias(world, e, team);
   }
 }
 

@@ -21,7 +21,10 @@ double grantAlias(base::Ref<World> world, base::Ref<Entity> e, double team);
 /** Gives a disguised unit a fresh enemy-only Drone alias so its true Operative handle is never leaked. */
 double grantDisguiseAlias(base::Ref<World> world, base::Ref<Entity> e, double team);
 
-/** Removes any active disguise aliases when vis.disguise ends or breaks. */
+/**
+ * Removes any active disguise aliases when vis.disguise ends or breaks. A body in sight whose public handle an illusion
+ * carries (revealIllusion) goes on under the one it had as a Drone.
+ */
 void clearDisguiseAliases(base::Ref<World> world, base::Ref<Entity> e);
 
 /** True when `e` is currently disguised as an allied Drone from `team`'s point of view (and not revealed). */
@@ -53,6 +56,9 @@ EntityKind shownKind(base::Ref<Entity> e, double team);
  * by it. `ownerWasShown`: the team saw the owner (shownAsItself) already before this tick.
  */
 void revealIllusion(base::Ref<World> world, base::Ref<Entity> illusion, double team, bool ownerWasShown);
+
+/** The handle of a unit `team` sees as itself: an Operative without one takes its public handle if no illusion holds that. */
+void grantOwnAlias(base::Ref<World> world, base::Ref<Entity> e, double team);
 
 /** Gives an unseen Operative its public handle back once none of its illusions holds it any more. */
 void restoreRosterAliases(base::Ref<World> world);
