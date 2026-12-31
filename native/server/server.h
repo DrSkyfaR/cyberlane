@@ -98,7 +98,7 @@ struct LoadingTimesPatch {
   base::Opt<double> capMs = base::none;
   base::Opt<double> countdownMs = base::none;
 };
-CL_FIELDS(LoadingTimesPatch, stallMs, capMs, countdownMs);
+CL_FIELDS(LoadingTimesPatch, stallMs, capMs, countdownMs, step);
 
 struct ServerHooks {
   base::Opt<base::Fn<void(base::Ref<Room> room, base::Ref<LiveMatch> match)>> matchStart = base::none;
@@ -118,6 +118,7 @@ struct ServerOptions {
   /** The matches' clock (tests move it themselves); real time if absent. */
   base::Opt<base::Ref<MatchClock>> clock = base::none;
   /** How long a match waits for its players to load, and its countdown (loading.h). */
+  base::Opt<double> step = base::none;
   base::Opt<base::Ref<LoadingTimesPatch>> loading = base::none;
   /** Directory for command logs, or null for none. */
   base::Opt<base::Null<std::string>> logDir = base::none;

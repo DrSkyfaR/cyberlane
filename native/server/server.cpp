@@ -80,6 +80,7 @@ class StartServerObject : public RunningServer, public base::Self {
     const base::Opt<double> fixedSeed = options->seed;
     base::Opt<base::Ref<MatchLogStore>> logStore = base::none;
     if (options->logDir.has() && options->logDir->has()) {
+      if (patch->step.has()) loading->step = *patch->step;
       const auto store = base::create<MatchLogStore>(**options->logDir, limits->maxMatchLogBytes, limits->maxLogBytes);
       logStore = store;
       if (!store->problem.empty()) log(base::cat(store->problem, ": matches are played without a log"));

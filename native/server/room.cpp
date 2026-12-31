@@ -398,7 +398,8 @@ void Room::begin() {
   const auto times = services->loading;
   loading = base::create<LoadingGate>(
       plans.map([&](SeatPlan p) { return p.is<SeatPlanHuman>(); }),
-      base::make<LoadingTimes>({.stallMs = times->stallMs, .capMs = times->capMs, .countdownMs = times->countdownMs / services->speed}),
+      base::make<LoadingTimes>(
+          {.stallMs = times->stallMs, .capMs = times->capMs, .countdownMs = times->countdownMs / services->speed, .step = times->step}),
       services->clock.has() ? *services->clock : REAL_CLOCK(),
       [weak] {
         if (const auto room = weak.lock()) room->sendLoading();
