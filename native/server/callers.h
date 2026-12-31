@@ -51,8 +51,11 @@ struct CallerLimits {
   double newSessionsPerMinute;
   double wrongCodesPerMinute;
   double roomChangesPerMinute;
+  /** Bytes of messages, sustained and at once. */
+  double bytesPerMinute;
+  double bytesBurst;
 };
-CL_FIELDS(CallerLimits, newConnectionsPerMinute, newSessionsPerMinute, wrongCodesPerMinute, roomChangesPerMinute);
+CL_FIELDS(CallerLimits, newConnectionsPerMinute, newSessionsPerMinute, wrongCodesPerMinute, roomChangesPerMinute, bytesPerMinute, bytesBurst);
 
 /** What the server knows of one address while it is in use. */
 class Caller {
@@ -67,6 +70,8 @@ class Caller {
   Bucket wrongCodes;
   /** Messages every member of a room is told about, and starts of matches. */
   Bucket roomChanges;
+  /** Bytes of messages to read and, if they are builds, to price. */
+  Bucket bytes;
   /** At most one line about refused connections a minute. */
   Bucket refusalLines;
 

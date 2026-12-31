@@ -40,6 +40,17 @@ CL_TEST("main: the limits of the command line, and what only a server for strang
   for (const auto& bad : base::Array<base::Array<std::string>>{
            {"--max-seats"}, {"--max-seats", "many"}, {"--max-seats=-1"}, {"--max-seats="}, {"--max-seats", "1.5"}, {"--max-seats", "--no-log"}})
     test::throws([&] { limitsOf(bad, true); }, "^--max-seats must be a whole number");
+  test::ok(!own->startDelayMs.has() && !own->addressOneTeam.has(), "nor does it keep anybody from starting");
+  test::equal(*open->startDelayMs, 5000.0);
+  test::equal(*open->addressOneTeam, true);
+  const auto free = limitsOf(base::Array<std::string>{"--start-delay-seconds", "0", "--address-one-team", "0"}, true);
+  test::equal(*free->startDelayMs, 0.0);
+  test::equal(*free->addressOneTeam, false);
+  test::ok(!loadingOf(base::Array<std::string>{}, false)->capMs.has() && !loadingOf(base::Array<std::string>{}, false)->step.has(),
+           "among friends a match waits for a slow line as before");
+  test::equal(*loadingOf(base::Array<std::string>{}, true)->capMs, 180000.0);
+  test::equal(*loadingOf(base::Array<std::string>{}, true)->step, 0.05);
+  test::equal(*loadingOf(base::Array<std::string>{"--loading-seconds=90"}, true)->capMs, 90000.0);
   test::throws([] { limitsOf(base::Array<std::string>{"--max-rooms", "0"}, true); }, "^--max-rooms must be a whole number, at least 1$");
 }
 

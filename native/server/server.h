@@ -28,6 +28,15 @@ struct Limits {
   double maxDrops;
   /** Hard frame limit enforced by the WebSocket layer (the connection is closed above it). */
   double maxFrameBytes;
+  /**
+   * Token buckets of bytes, per connection and per address, sustained per second and at once; 0 per second: no limit.
+   * One thread plays every match, and what a message costs it goes by its size: a build of 48 KB takes 20 to 50 ms to
+   * read and price, more than a tick has. The burst holds the largest build's quote and commit.
+   */
+  double bytesPerSecond;
+  double bytesBurst;
+  double addressBytesPerSecond;
+  double addressBytesBurst;
   /** How long a session in a room waits for a reconnect after its connection dropped. */
   double reconnectGraceMs;
   double heartbeatMs;
@@ -55,10 +64,15 @@ struct Limits {
   /** Bytes of one match log and of all together; 0: no limit. */
   double maxMatchLogBytes;
   double maxLogBytes;
+  /** After the host changed the mode, the map or the automation level with others in the room, no start for this long; 0: at once. */
+  double startDelayMs;
+  /** Players of one address play in one team as long as somebody of another address plays with them (Room::sharedAddress). */
+  bool addressOneTeam;
 };
-CL_FIELDS(Limits, maxConnections, maxRooms, maxMembersPerRoom, messagesPerSecond, messageBurst, maxDrops, maxFrameBytes, reconnectGraceMs,
-          heartbeatMs, lobbyGraceMs, helloMs, maxSeats, maxAddressConnections, maxAddressRooms, maxAddressSeats, addressConnectionsPerMinute,
-          addressSessionsPerMinute, addressWrongCodesPerMinute, addressRoomChangesPerMinute, idleRoomMs, idleMatchMs, maxMatchLogBytes, maxLogBytes);
+CL_FIELDS(Limits, maxConnections, maxRooms, maxMembersPerRoom, messagesPerSecond, messageBurst, maxDrops, maxFrameBytes, bytesPerSecond, bytesBurst,
+          addressBytesPerSecond, addressBytesBurst, reconnectGraceMs, heartbeatMs, lobbyGraceMs, helloMs, maxSeats, maxAddressConnections,
+          maxAddressRooms, maxAddressSeats, addressConnectionsPerMinute, addressSessionsPerMinute, addressWrongCodesPerMinute,
+          addressRoomChangesPerMinute, idleRoomMs, idleMatchMs, maxMatchLogBytes, maxLogBytes, startDelayMs, addressOneTeam);
 
 base::Ref<Limits> DEFAULT_LIMITS();
 
@@ -71,6 +85,10 @@ struct LimitsPatch {
   base::Opt<double> messageBurst = base::none;
   base::Opt<double> maxDrops = base::none;
   base::Opt<double> maxFrameBytes = base::none;
+  base::Opt<double> bytesPerSecond = base::none;
+  base::Opt<double> bytesBurst = base::none;
+  base::Opt<double> addressBytesPerSecond = base::none;
+  base::Opt<double> addressBytesBurst = base::none;
   base::Opt<double> reconnectGraceMs = base::none;
   base::Opt<double> heartbeatMs = base::none;
   base::Opt<double> lobbyGraceMs = base::none;
@@ -87,16 +105,20 @@ struct LimitsPatch {
   base::Opt<double> idleMatchMs = base::none;
   base::Opt<double> maxMatchLogBytes = base::none;
   base::Opt<double> maxLogBytes = base::none;
+  base::Opt<double> startDelayMs = base::none;
+  base::Opt<bool> addressOneTeam = base::none;
 };
-CL_FIELDS(LimitsPatch, maxConnections, maxRooms, maxMembersPerRoom, messagesPerSecond, messageBurst, maxDrops, maxFrameBytes, reconnectGraceMs,
-          heartbeatMs, lobbyGraceMs, helloMs, maxSeats, maxAddressConnections, maxAddressRooms, maxAddressSeats, addressConnectionsPerMinute,
-          addressSessionsPerMinute, addressWrongCodesPerMinute, addressRoomChangesPerMinute, idleRoomMs, idleMatchMs, maxMatchLogBytes, maxLogBytes);
+CL_FIELDS(LimitsPatch, maxConnections, maxRooms, maxMembersPerRoom, messagesPerSecond, messageBurst, maxDrops, maxFrameBytes, bytesPerSecond,
+          bytesBurst, addressBytesPerSecond, addressBytesBurst, reconnectGraceMs, heartbeatMs, lobbyGraceMs, helloMs, maxSeats, maxAddressConnections,
+          maxAddressRooms, maxAddressSeats, addressConnectionsPerMinute, addressSessionsPerMinute, addressWrongCodesPerMinute,
+          addressRoomChangesPerMinute, idleRoomMs, idleMatchMs, maxMatchLogBytes, maxLogBytes, startDelayMs, addressOneTeam);
 
 /** `Partial<LoadingTimes>`. */
 struct LoadingTimesPatch {
   base::Opt<double> stallMs = base::none;
   base::Opt<double> capMs = base::none;
   base::Opt<double> countdownMs = base::none;
+  base::Opt<double> step = base::none;
 };
 CL_FIELDS(LoadingTimesPatch, stallMs, capMs, countdownMs, step);
 
@@ -118,7 +140,6 @@ struct ServerOptions {
   /** The matches' clock (tests move it themselves); real time if absent. */
   base::Opt<base::Ref<MatchClock>> clock = base::none;
   /** How long a match waits for its players to load, and its countdown (loading.h). */
-  base::Opt<double> step = base::none;
   base::Opt<base::Ref<LoadingTimesPatch>> loading = base::none;
   /** Directory for command logs, or null for none. */
   base::Opt<base::Null<std::string>> logDir = base::none;

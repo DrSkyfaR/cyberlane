@@ -41,6 +41,8 @@ struct Connection {
   base::Null<base::Ref<Session>> session;
   double tokens;
   double refilledAt;
+  /** Bytes it may still send (Limits::bytesPerSecond). */
+  base::Ref<Bucket> bytes;
   double drops;
   double lastErrorAt;
   bool alive;
@@ -48,7 +50,7 @@ struct Connection {
   /** When the server first saw it closing; 0 while it is open. */
   double closingAt;
 };
-CL_FIELDS(Connection, ws, caller, session, tokens, refilledAt, drops, lastErrorAt, alive, openedAt, closingAt);
+CL_FIELDS(Connection, ws, caller, session, tokens, refilledAt, bytes, drops, lastErrorAt, alive, openedAt, closingAt);
 
 class StartServerObject : public RunningServer, public base::Self {
  public:
@@ -62,7 +64,9 @@ class StartServerObject : public RunningServer, public base::Self {
         callers(base::make<CallerLimits>({.newConnectionsPerMinute = limits->addressConnectionsPerMinute,
                                           .newSessionsPerMinute = limits->addressSessionsPerMinute,
                                           .wrongCodesPerMinute = limits->addressWrongCodesPerMinute,
-                                          .roomChangesPerMinute = limits->addressRoomChangesPerMinute})) {
+                                          .roomChangesPerMinute = limits->addressRoomChangesPerMinute,
+                                          .bytesPerMinute = limits->addressBytesPerSecond * 60,
+                                          .bytesBurst = limits->addressBytesBurst})) {
     this->host = options->host.orElse("127.0.0.1");
   }
 
@@ -76,11 +80,11 @@ class StartServerObject : public RunningServer, public base::Self {
       if (patch->stallMs.has()) loading->stallMs = *patch->stallMs;
       if (patch->capMs.has()) loading->capMs = *patch->capMs;
       if (patch->countdownMs.has()) loading->countdownMs = *patch->countdownMs;
+      if (patch->step.has()) loading->step = *patch->step;
     }
     const base::Opt<double> fixedSeed = options->seed;
     base::Opt<base::Ref<MatchLogStore>> logStore = base::none;
     if (options->logDir.has() && options->logDir->has()) {
-      if (patch->step.has()) loading->step = *patch->step;
       const auto store = base::create<MatchLogStore>(**options->logDir, limits->maxMatchLogBytes, limits->maxLogBytes);
       logStore = store;
       if (!store->problem.empty()) log(base::cat(store->problem, ": matches are played without a log"));
@@ -98,6 +102,8 @@ class StartServerObject : public RunningServer, public base::Self {
         .nextSeed = [fixedSeed]() { return fixedSeed.has() ? *fixedSeed : randomInt(1, 2147483647); },
         .log = log,
         .maxMembers = limits->maxMembersPerRoom,
+        .startDelayMs = limits->startDelayMs,
+        .addressOneTeam = limits->addressOneTeam,
         .logStore = logStore,
         .admits =
             [weak](base::Ref<Room> room) {
@@ -285,6 +291,16 @@ class StartServerObject : public RunningServer, public base::Self {
     return "";
   }
 
+  /** What the host reads when its room does not start. */
+  std::string whyNoStart(base::Ref<Room> room, protocol::ErrorCode code) {
+    if (code == protocol::ErrorCode::serverFull) return whyNoMatch(room);
+    if (code == protocol::ErrorCode::rateLimited)
+      return base::cat("The room was just changed. The others get a moment to see it: start again in ", base::ceil(room->startsIn() / 1000), " s.");
+    if (code == protocol::ErrorCode::badSeat)
+      return "Players of one address sit in opposite teams. On this server they play together when others play with them.";
+    return "cannot start the match";
+  }
+
   /** A line that names an address, for whoever has to stop its owner. */
   void abuse(const std::string& line) {
     if (!abuseLines.take()) {
@@ -373,6 +389,10 @@ class StartServerObject : public RunningServer, public base::Self {
     if (patch->messageBurst.has()) out->messageBurst = *patch->messageBurst;
     if (patch->maxDrops.has()) out->maxDrops = *patch->maxDrops;
     if (patch->maxFrameBytes.has()) out->maxFrameBytes = *patch->maxFrameBytes;
+    if (patch->bytesPerSecond.has()) out->bytesPerSecond = *patch->bytesPerSecond;
+    if (patch->bytesBurst.has()) out->bytesBurst = *patch->bytesBurst;
+    if (patch->addressBytesPerSecond.has()) out->addressBytesPerSecond = *patch->addressBytesPerSecond;
+    if (patch->addressBytesBurst.has()) out->addressBytesBurst = *patch->addressBytesBurst;
     if (patch->reconnectGraceMs.has()) out->reconnectGraceMs = *patch->reconnectGraceMs;
     if (patch->heartbeatMs.has()) out->heartbeatMs = *patch->heartbeatMs;
     if (patch->lobbyGraceMs.has()) out->lobbyGraceMs = *patch->lobbyGraceMs;
@@ -389,6 +409,8 @@ class StartServerObject : public RunningServer, public base::Self {
     if (patch->idleMatchMs.has()) out->idleMatchMs = *patch->idleMatchMs;
     if (patch->maxMatchLogBytes.has()) out->maxMatchLogBytes = *patch->maxMatchLogBytes;
     if (patch->maxLogBytes.has()) out->maxLogBytes = *patch->maxLogBytes;
+    if (patch->startDelayMs.has()) out->startDelayMs = *patch->startDelayMs;
+    if (patch->addressOneTeam.has()) out->addressOneTeam = *patch->addressOneTeam;
     return out;
   }
 
@@ -464,6 +486,7 @@ class StartServerObject : public RunningServer, public base::Self {
         .session = base::none,
         .tokens = limits->messageBurst,
         .refilledAt = base::nowMs(),
+        .bytes = base::create<Bucket>(limits->bytesPerSecond * 60, limits->bytesBurst),
         .drops = 0,
         .lastErrorAt = -1e9,
         .alive = true,
@@ -513,6 +536,25 @@ class StartServerObject : public RunningServer, public base::Self {
     return true;
   }
 
+  /**
+   * Whether the connection and its address may send as much as this message has, before anything reads it. If not, the
+   * client is told, with the number of the command it was: a purchase waits for the answer to its command.
+   */
+  bool takeBytes(base::Ref<Connection> conn, const std::string& data) {
+    const double bytes = static_cast<double>(data.size());
+    if (conn->bytes->has(bytes) && conn->caller->bytes.take(bytes)) {
+      conn->bytes->take(bytes);
+      return true;
+    }
+    if (conn->caller->refusalLines.take()) abuse(base::cat("too much data from ", conn->caller->address, ": refusing some of its messages"));
+    // As the game writes a command; from anything else the number is missing in the answer, as when the rate is exceeded.
+    static thread_local const base::RegExp command("^\\{\"t\":\"cmd\",\"n\":([0-9]{1,15}),");
+    const auto number = command.exec(data.substr(0, 64));
+    sendError(conn, protocol::ErrorCode::rateLimited, "too much data in a short time; wait a moment",
+              number.has() ? base::Opt<double>(base::toNumber(*(*number)[1])) : base::none);
+    return false;
+  }
+
   /** Whether the address may change rooms once more; if not, the client is told. */
   bool mayChange(base::Ref<Connection> conn, double cost = 1) {
     if (conn->caller->roomChanges.take(cost)) return true;
@@ -549,6 +591,7 @@ class StartServerObject : public RunningServer, public base::Self {
       sendError(conn, protocol::ErrorCode::tooLarge, base::cat("messages are limited to ", protocol::MAX_CLIENT_MESSAGE_BYTES, " bytes"));
       return;
     }
+    if (!takeBytes(conn, data)) return;
     const auto parsed = protocol::parseClientMessage(data);
     if (!parsed.ok) {
       sendError(conn, *parsed.code, *parsed.detail);
@@ -652,7 +695,11 @@ class StartServerObject : public RunningServer, public base::Self {
         if (!mayChange(conn)) return;
         if (!s->room) return sendError(conn, protocol::ErrorCode::notInRoom, "join a room first");
         const auto err = (*s->room)->takeSeat(s, seat->seat);
-        if (err.has()) sendError(conn, *err, "cannot take this seat");
+        if (!err.has()) return;
+        const bool exists = seat->seat.has() && (*s->room)->seats.get(*seat->seat).has();
+        sendError(conn, *err,
+                  *err == protocol::ErrorCode::badSeat && exists ? "On this server players of one address do not play against each other with others."
+                                                                 : "cannot take this seat");
         return;
       }
       case protocol::ClientMessageTag::figure: {
@@ -689,7 +736,7 @@ class StartServerObject : public RunningServer, public base::Self {
         if (!s->room) return sendError(conn, protocol::ErrorCode::notInRoom, "join a room first");
         if (!mayChange(conn, START_COST)) return;
         const auto err = (*s->room)->start(s);
-        if (err.has()) sendError(conn, *err, *err == protocol::ErrorCode::serverFull ? whyNoMatch(*s->room) : "cannot start the match");
+        if (err.has()) sendError(conn, *err, whyNoStart(*s->room, *err));
         return;
       }
       case protocol::ClientMessageTag::loading:
@@ -710,6 +757,7 @@ class StartServerObject : public RunningServer, public base::Self {
         if (!seat.has()) return sendError(conn, protocol::ErrorCode::notSeated, "you have no seat in this match", cmd->n);
         const SubmitResult r = (*room->match)->submit(*seat, base::toJson(cmd->cmd));
         if (const auto ok = r.tryAs<SubmitResultTrue>()) {
+          room->ordered(*seat, cmd->cmd);
           send(conn, base::make<protocol::ServerMessageAck>({.n = cmd->n, .w = (*ok)->window, .q = (*ok)->seq}));
         } else {
           sendError(conn, *base::enumFrom<protocol::ErrorCode>(base::str(r.as<SubmitResultFalse>()->code)), "command refused", cmd->n);
@@ -782,6 +830,7 @@ class StartServerObject : public RunningServer, public base::Self {
       sessionsByToken.set(s->token, s);
     }
     s->socket = conn->ws;
+    s->address = conn->caller->address;
     conn->session = s;
     // The welcome goes out before anything about a room.
     welcome(conn, s);
@@ -929,6 +978,10 @@ base::Ref<Limits> DEFAULT_LIMITS() {
       .messageBurst = 80,
       .maxDrops = 400,
       .maxFrameBytes = 56 * 1024,
+      .bytesPerSecond = 24 * 1024,
+      .bytesBurst = 128 * 1024,
+      .addressBytesPerSecond = 64 * 1024,
+      .addressBytesBurst = 192 * 1024,
       .reconnectGraceMs = 60000,
       .heartbeatMs = 20000,
       .lobbyGraceMs = 5000,
@@ -945,6 +998,8 @@ base::Ref<Limits> DEFAULT_LIMITS() {
       .idleMatchMs = 0,
       .maxMatchLogBytes = 16.0 * 1024 * 1024,
       .maxLogBytes = 1024.0 * 1024 * 1024,
+      .startDelayMs = 0,
+      .addressOneTeam = false,
   });
   return value;
 }

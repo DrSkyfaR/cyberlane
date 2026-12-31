@@ -39,7 +39,11 @@ An IPv6 address counts as its /64.
 
 A server is taken to be **open to strangers** if it has `--trust-proxy` or listens beyond this machine, and is not
 `--lan`. Such a server ends what nobody uses, and without `--origin` no web page may open its WebSocket (the game sends
-no `Origin` and is not affected). A player's own server and a game in the local network do neither.
+no `Origin` and is not affected). It also keeps one player from spoiling the match of the others ("Fair play"). A
+player's own server and a game in the local network do none of this.
+
+Without the proxy everything travels in the open, the token of a player too: whoever can read along can take over the
+seat. A server that listens beyond this machine without `--trust-proxy` says so when it starts.
 
 ### Limits
 
@@ -56,6 +60,9 @@ that eight players behind one connection play together or each in a match of the
 | `--address-seats` | seats of the running matches in those rooms | 16 |
 | `--address-players-per-minute` | new players (a hello without a known token) from one address | 30 |
 | `--address-wrong-codes-per-minute` | wrong room codes from one address; then every `join` from there is refused for a while | 10 |
+| `--address-one-team` | 1: players of one address play in one team while others play too; 0: they sit where they like | 1 if open to strangers, else 0 |
+| `--start-delay-seconds` | no start for this long after the host changed mode, map or automation level with others in the room | 5 if open to strangers, else 0 |
+| `--loading-seconds` | the longest a match waits for a player who is loading (at least 1) | 180 if open to strangers, else 600 |
 | `--idle-room-minutes` | a room without a match in which nobody did anything is closed | 15 if open to strangers, else 0 |
 | `--idle-match-minutes` | a match in which no player did anything is ended | 5 if open to strangers, else 0 |
 | `--match-log-mb` | one match log (a 4v4 of 15 minutes has about 1); at the limit the log ends, the match goes on | 16 |
@@ -67,10 +74,32 @@ answered with `serverFull`, and the room stays. Whether the machine keeps up is 
 running") and in `/status` (`lateTicks`, `lateResets`). More capacity is a second process on another port with a log
 directory of its own.
 
-Fixed: 40 messages a second per connection (a connection that keeps exceeding it is closed with code 1008), 120 new
+Fixed: 40 messages a second per connection (a connection that keeps exceeding it is closed with code 1008), 24 KB of
+messages a second per connection and 64 KB per address, with 128 and 192 KB at once (a message beyond that is answered
+with `rateLimited` and its number, unread: a build of 48 KB takes up to 50 ms to read and price), 120 new
 connections and 1200 changes of rooms a minute per address (a start counts as ten), 10 s from the connection to the
 hello, 2 MB waiting for a connection that does not read. A player whose connection drops keeps the place in a room and
 the seat in a match for 60 s; without a room the session goes after 5 s.
+
+### Fair play
+
+The server decides everything, and a client is sent only what its team sees. What that does not cover:
+
+- **Loading.** The progress of a loading player is its client's own word. Only more than it ever reported counts, a
+  second reconnect starts no new wait, and among strangers a player is waited for only while it gets on by 5 % a minute
+  and for `--loading-seconds` at most. The match then starts without it; it joins when done.
+- **A second client.** Somebody with a client in each team sees both teams' sight. With `--address-one-team 1` players
+  of one address cannot face each other as long as somebody of another address plays with them; among themselves
+  (a family, with or without bots) they can, and with others they play in one team. Without the rule the log says when
+  it happens. A second client over another line, or a friend who tells what he sees, cannot be noticed.
+- **Automation levels.** Except "Fully scripted" a level is a promise of the official client, no protection. In matches
+  at the levels "Human" and "Base scripts" the server looks at the orders of each seat (attack, attack-move, stop, cast,
+  cancel) and writes one line if they come as no hand gives them: 480 within a minute, or 190 of 200 in the same quarter
+  of the time between two views. An attack or a cast just after a cast of the same seat does not count for the second: the
+  game itself holds it until that cast has taken effect, so it follows the view whoever gives it. Nobody is told, nothing
+  else happens. What this does not find: a script that only attacks and casts, and casts again before the third view after
+  its last cast (unless it reaches the 480); one that waits a moment of changing length after each view; and one that has
+  given fewer than 200 of these orders in the match.
 
 ### Match logs
 
@@ -89,12 +118,14 @@ names, codes or addresses, and only this machine gets it: a request that a proxy
 
 ### What is logged
 
-Standard output has one line for every room opened and closed and every match started and ended: the room's code, mode,
-map, seed and the number of humans. No names, no tokens, no addresses. An **address** (an IPv6 one as its /64) is
-written in four cases only, for whoever has to block it: a connection closed for flooding, connections refused, wrong
-room codes refused (these two at most once a minute together for one address), and a message that caused an internal
-error. Those lines are limited to one a second for the whole server; what is left out is counted. How long they are
-kept is up to whatever keeps the output (journald, a file). Match logs hold no names and no addresses.
+Standard output has one line for every room opened and closed and every match started and ended: the room's code,
+mode, map, seed and the number of humans; one more if players of one address face each other in a match with others,
+and one if a seat's orders come as no hand gives them (room, seat number and what was odd). No names, no tokens, no
+addresses. An **address** (an IPv6 one as its /64) is written in five cases only, for whoever has to block it: a
+connection closed for flooding, connections refused, wrong room codes refused, messages refused for their size (these
+three at most once a minute together for one address), and a message that caused an internal error. Those lines are
+limited to one a second for the whole server; what is left out is counted. How long they are kept is up to whatever
+keeps the output (journald, a file). Match logs hold no names and no addresses.
 
 ### The end
 
@@ -112,6 +143,7 @@ that long (systemd: `TimeoutStopSec` above the minutes given).
 | `main.h/.cpp`, `program.cc` | `main.ts` | translated and by hand: options, `runMain`; the entry point |
 | `basis.h/.cpp` | new | what all matches of a mode on a map share (rules context, the bots' copy of the content and their price preview); the program builds it for every pair before it listens, so that a start does not hold up running matches |
 | `matchlog.h/.cpp`, `random.h/.cpp` | `matchlog.ts`, `node:crypto` | written by hand (platform code) |
+| `hands.h/.cpp` | new | written by hand: input that no hand produces |
 | `callers.h/.cpp` | new | written by hand: whose connection it is behind a proxy, the limits per address |
 | `accounts.h/.cpp` | new | written by hand: what the server asks the accounts service |
 

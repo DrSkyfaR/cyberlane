@@ -72,8 +72,20 @@ base::Ref<LimitsPatch> limitsOf(base::Array<std::string> args, bool open) {
   out->idleMatchMs = amount(args, "idle-match-minutes", 0, MINUTE);
   out->maxMatchLogBytes = amount(args, "match-log-mb", 0, MEGABYTE);
   out->maxLogBytes = amount(args, "logs-mb", 0, MEGABYTE);
+  out->startDelayMs = amount(args, "start-delay-seconds", 0, 1000);
+  if (const auto oneTeam = amount(args, "address-one-team", 0); oneTeam.has()) out->addressOneTeam = *oneTeam != 0;
   if (open && !out->idleRoomMs.has()) out->idleRoomMs = 15 * MINUTE;
   if (open && !out->idleMatchMs.has()) out->idleMatchMs = 5 * MINUTE;
+  if (open && !out->startDelayMs.has()) out->startDelayMs = 5000;
+  if (open && !out->addressOneTeam.has()) out->addressOneTeam = true;
+  return out;
+}
+
+base::Ref<LoadingTimesPatch> loadingOf(base::Array<std::string> args, bool open) {
+  const auto out = base::make<LoadingTimesPatch>({});
+  out->capMs = amount(args, "loading-seconds", 1, 1000);
+  if (open && !out->capMs.has()) out->capMs = 180000;
+  if (open) out->step = 0.05;
   return out;
 }
 
@@ -110,6 +122,7 @@ static void main(base::Array<std::string> args) {
   serverOptions->publicStatus = args.includes("--public-status");
   const bool open = !lan && (*serverOptions->trustProxy || !(host == "localhost" || isLoopback(host)));
   serverOptions->limits = limitsOf(args, open);
+  serverOptions->loading = loadingOf(args, open);
   serverOptions->prepare = true;
   const double drainMs = amount(args, "drain-minutes", 0, 60000).orElse(0);
   // Two options main.ts did not have, for checks from outside (the TypeScript tests set them through startServer):
@@ -140,6 +153,8 @@ static void main(base::Array<std::string> args) {
   const auto server = startServer(serverOptions);
   base::consoleLog(base::cat("Cyberlane match server on ", server->wsUrl));
   if (open) base::consoleLog("  open to strangers: rooms and matches nobody uses are ended, web pages only from --origin");
+  if (open && !*serverOptions->trustProxy)
+    base::consoleLog("  players reach it without encryption: whoever can read along can take over a seat (README.md, On a public address)");
   if (lan) base::consoleLog(base::cat("  hosting for the local network: ", net::lanAddress(), ":", server->port));
   const auto stopping = base::make<bool>(false);
   const auto stopped = base::make<bool>(false);

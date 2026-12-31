@@ -19,10 +19,17 @@ void refuseUnimplemented(base::Array<std::string> args);
 
 /**
  * The options that set the server's limits. A server for strangers (`open`: it listens beyond this machine or stands
- * behind a proxy, and is no game hosted for the local network) also ends what nobody uses, unless told otherwise; a
- * player's own server does not: it waits for its player. Throws for a value that is no limit.
+ * behind a proxy, and is no game hosted for the local network) also ends what nobody uses, gives a room a moment to see
+ * what its host changed and keeps players of one address in one team, unless told otherwise; a player's own server does
+ * not: it waits for its player. Throws for a value that is no limit.
  */
 base::Ref<LimitsPatch> limitsOf(base::Array<std::string> args, bool open);
+
+/**
+ * How long a match waits for its players to load. Among strangers three minutes, and only for whoever gets on: at least
+ * 5 % within the time a stalled player is given. Elsewhere DEFAULT_LOADING.
+ */
+base::Ref<LoadingTimesPatch> loadingOf(base::Array<std::string> args, bool open);
 
 /**
  * The program: starts the server for these arguments (the command line without the program's name), runs the loop

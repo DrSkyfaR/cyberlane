@@ -51,6 +51,8 @@ class Session {
       base::make<TrafficStats>({.viewMessages = 0, .viewBytes = 0, .keyMessages = 0, .keyBytes = 0, .maxViewBytes = 0, .skippedViews = 0});
 
   const std::string token;
+  /** What the player's address counts as (callers.h), of the connection it has or had last. */
+  std::string address;
   /** For a guest: what the client typed (sanitised). For an account: the account's name as the server holds it. */
   std::string name;
   /** `name` as the room shows it (Room::nameMember); meaningless outside a room. */
