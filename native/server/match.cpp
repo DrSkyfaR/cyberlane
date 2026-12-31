@@ -240,6 +240,9 @@ void LiveMatch::boundary(bool toHumans) {
   perWindow.fill(0);
   stats->windows++;
   auto views = this->views();
+  for (double seat = 0; toHumans && opts->onView.has() && seat < ctx->seats; seat++) {
+    if (seats[seat].is<SeatPlanHuman>()) views.prepare(seat);
+  }
   for (double seat = 0; seat < ctx->seats; seat++) {
     const auto bot = bots[seat];
     if (!bot && !toHumans) continue;

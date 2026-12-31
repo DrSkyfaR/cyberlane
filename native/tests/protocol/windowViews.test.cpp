@@ -14,6 +14,7 @@
 #include "sim/context.h"
 #include "sim/math/prng.h"
 #include "sim/systems/commands.h"
+#include "sim/systems/hashState.h"
 #include "sim/systems/step.h"
 #include "sim/view/view.h"
 #include "sim/world/world.h"
@@ -143,6 +144,43 @@ Seen play(const Setup& setup) {
   return seen;
 }
 
+/** Writes over everything that can be reached from `value`: a bot at its worst. */
+template <class T>
+void scribble(T& value) {
+  if constexpr (std::same_as<T, double>) {
+    value = 98765;
+  } else if constexpr (std::same_as<T, bool>) {
+    value = !value;
+  } else if constexpr (std::same_as<T, std::string>) {
+    value = "scribbled";
+  } else if constexpr (base::NamedEnum<T>) {
+    // The kinds stay, so that the result can still be written as JSON.
+  } else if constexpr (std::same_as<T, base::Json>) {
+    if (value.isObject()) value.asObject().set("scribbled", 98765);
+    if (value.isArray()) value.asArray().push(98765);
+  } else if constexpr (base::IsMaybe<T>::value) {
+    if (!value.has()) return;
+    typename T::Value inner = *value;
+    scribble(inner);
+    value = T(inner);
+  } else if constexpr (base::detail::IsRef<T>::value) {
+    clEachField(*value, [](std::string_view, auto& field) { scribble(field); });
+  } else if constexpr (base::detail::IsUnion<T>::value) {
+    value.visit([](auto alternative) { scribble(alternative); });
+  } else if constexpr (base::detail::IsArray<T>::value) {
+    for (double i = 0; i < value.length(); i++) {
+      typename T::Element element = value[i];
+      scribble(element);
+      value.set(i, element);
+    }
+    if (value.length() > 0) value.push(value[0]);
+  } else if constexpr (base::detail::IsRecord<T>::value) {
+    value.set("scribbled", 98765);
+  } else {
+    static_assert(false, "scribble: a kind of field no view has had so far");
+  }
+}
+
 /** A value as snapshots hold them, small enough that two of them are often alike. */
 base::Json randomValue(base::Ref<sim::Prng> prng, double depth) {
   const double kind = prng->int_(depth > 0 ? 9 : 6);
@@ -194,6 +232,73 @@ CL_TEST("window views: two teams, in every window one seat and often all, equal 
     test::ok(seen.privateEvents > 0, "seats had events of their own");
     test::ok(seen.borrowed > 0, "a copied Program was shown");
   }
+}
+
+CL_TEST("window views: a bot that writes into its view changes nothing that people are sent, on either team") {
+  const auto content = league::loadContent("district", "4v4");
+  const auto ctx = sim::createContext(content->map, content->balance, content->mode, content->pricing);
+  const auto world = sim::createWorld(ctx, 6);
+  const auto types = bots::BUILD_BOTS().keys();
+  const auto players = world->players.map([&](base::Ref<sim::Player> player, double seat) {
+    return bots::createBot(types[base::mod(seat, types.length())], base::make<bots::BotInit>({.seat = seat,
+                                                                                              .team = sim::teamName(player->team),
+                                                                                              .slot = player->slot,
+                                                                                              .teamSize = ctx->teamSize,
+                                                                                              .seed = 6,
+                                                                                              .tickRate = ctx->rules->tickRate,
+                                                                                              .windowTicks = ctx->windowTicks,
+                                                                                              .map = content->map,
+                                                                                              .balance = ctx->balance,
+                                                                                              .mode = content->mode,
+                                                                                              .pricing = content->pricing,
+                                                                                              .lane = "mid"}));
+  });
+  const auto definitions = base::create<ShownDefinitions>();
+  base::Array<Snapshot> before;
+  base::Array<std::string> beforeTexts;
+  double programs = 0;
+  double events = 0;
+  for (double w = 0; w < 240; w++) {
+    WindowViews views(ctx, world, definitions);
+    const auto hash = sim::hashWorld(world);
+    const auto plain = world->players.map([&](base::Ref<sim::Player> player) { return wireView(sim::buildPlayerView(ctx, world, player->seat)); });
+    const base::Array<Snapshot> sent;
+    const base::Array<std::string> sentTexts;
+    // In turn: all bots come before the first person, each bot before the person on its seat, after them, after all people.
+    const double ahead = base::Array<double>{ctx->seats, 1, 0, -ctx->seats}[base::mod(w, 4)];
+    double scribbled = 0;
+    const auto scribbleUpTo = [&](double seats) {
+      for (; scribbled < base::min(seats, ctx->seats); scribbled++) {
+        auto view = views.forBot(scribbled);
+        scribble(view);
+      }
+    };
+    for (double seat = 0; seat < ctx->seats; seat++) {
+      scribbleUpTo(seat + ahead);
+      const auto where = base::cat("window ", w, " seat ", seat);
+      const auto wire = views.wire(seat);
+      const auto text = base::stringify(wire->snapshot);
+      test::equal(text, base::stringify(plain[seat]->snapshot), base::cat("snapshot, ", where));
+      test::equal(base::stringify(base::toJson(wire->events)), base::stringify(base::toJson(plain[seat]->events)), base::cat("events, ", where));
+      sent.push(wire->snapshot);
+      sentTexts.push(text);
+      programs += world->players[seat]->programs.length();
+      events += wire->events.length();
+    }
+    scribbleUpTo(ctx->seats);
+    // What was sent is what the next delta starts from.
+    for (double i = 0; i < before.length(); i++) test::equal(base::stringify(before[i]), beforeTexts[i], "the last window's snapshot");
+    for (double i = 0; i < sent.length(); i++) test::equal(base::stringify(sent[i]), sentTexts[i], "this window's snapshot");
+    before = sent;
+    beforeTexts = sentTexts;
+    test::equal(sim::hashWorld(world), hash, "the world");
+    for (double seat = 0; seat < ctx->seats; seat++) {
+      const auto view = toPlayerView(plain[seat]->snapshot, plain[seat]->events);
+      for (const auto& cmd : players[seat]->onWindow(view)) sim::submitCommand(ctx, world, seat, base::toJson(cmd));
+    }
+    for (double i = 0; i < ctx->windowTicks; i++) sim::step(ctx, world);
+  }
+  test::ok(programs > 0 && events > 0, base::cat("Programs shown: ", programs, ", events: ", events));
 }
 
 CL_TEST("window views: a view asked for after a tick shows the world after it") {

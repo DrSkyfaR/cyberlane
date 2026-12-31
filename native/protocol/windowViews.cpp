@@ -108,22 +108,27 @@ base::Json selfJson(const base::Ref<sim::SelfView>& self, const ShownDefinitions
   return out;
 }
 
+/** As seatEventsOf does it for a seat with events of its own. */
+void sortByTick(const base::Array<sim::ViewEvent>& events) {
+  events.sort([](sim::ViewEvent a, sim::ViewEvent b) { return CL_GET(a, tick) - CL_GET(b, tick); });
+}
+
 }  // namespace
 
 base::Ref<sim::ProgramDef> ShownDefinitions::copyOf(const base::Ref<sim::ProgramDef>& def) const {
   if (const auto known = copies.get(def)) return *known;
   const auto copy =
       base::make<sim::ProgramDef>({.id = def->id, .name = def->name, .proc = copyValue(def->proc, false, *this), .root = copyJson(def->root, false)});
+  // Before anybody gets the copy, and without sharing the parameter bags in it.
+  texts.set(copy, copyJson(base::toJson(copy), false));
   copies.set(def, copy);
   return copy;
 }
 
 base::Json ShownDefinitions::jsonOf(const base::Ref<sim::ProgramDef>& copy) const {
   const auto known = texts.get(copy);
-  if (known.has()) return *known;
-  const auto json = base::toJson(copy);
-  texts.set(copy, json);
-  return json;
+  if (!known.has()) throw base::Error(base::cat("views: the definition ", copy->id, " is not a copy made here"));
+  return *known;
 }
 
 WindowViews::Team& WindowViews::team(double index) {
@@ -131,18 +136,22 @@ WindowViews::Team& WindowViews::team(double index) {
   if (t.tick == world->tick) return t;
   t = Team{};
   t.raw = sim::buildTeamView(ctx, world, index);
-  t.rounded = copyValue(t.raw, true, *definitions);
-  // Handles are the team's own numbering; sorting by them drops the order of creation.
-  t.rounded->entities.sort([](const base::Ref<sim::EntityView>& a, const base::Ref<sim::EntityView>& b) { return a->id - b->id; });
-  // As seatEventsOf does it for a seat with events of its own.
-  t.rounded->events.sort([](sim::ViewEvent a, sim::ViewEvent b) { return CL_GET(a, tick) - CL_GET(b, tick); });
   t.tick = world->tick;
   return t;
 }
 
+base::Ref<sim::TeamView> WindowViews::rounded(const Team& t) {
+  const auto out = copyValue(t.raw, true, *definitions);
+  // Handles are the team's own numbering; sorting by them drops the order of creation.
+  out->entities.sort([](const base::Ref<sim::EntityView>& a, const base::Ref<sim::EntityView>& b) { return a->id - b->id; });
+  sortByTick(out->events);
+  return out;
+}
+
 base::JsonObject WindowViews::json(Team& t) {
   if (t.json) return *t.json;
-  const auto& v = t.rounded;
+  t.forPeople = rounded(t);
+  const auto& v = t.forPeople;
   const base::JsonArray players;
   for (const auto& player : v->players.peek()) players.push(playerJson(player, *definitions));
   t.json = base::JsonObject{{"tick", v->tick},
@@ -162,8 +171,8 @@ base::Ref<sim::SelfView> WindowViews::self(double seat) {
   return copyValue(sim::buildSelfView(ctx, world, seat), true, *definitions);
 }
 
-base::Array<sim::ViewEvent> WindowViews::events(Team& t, double seat) {
-  if (world->seatEvents[seat].length() == 0) return t.rounded->events.slice();
+base::Array<sim::ViewEvent> WindowViews::events(const Team& t, const base::Ref<sim::TeamView>& shown, double seat) {
+  if (world->seatEvents[seat].length() == 0) return shown->events.slice();
   return copyValue(sim::seatEventsOf(world, t.raw, seat), true, *definitions);
 }
 
@@ -179,18 +188,30 @@ base::Ref<WireViewResult> WindowViews::wire(double seat) {
     snapshot.set(key, value);
     return true;
   });
-  return base::make<WireViewResult>({.snapshot = snapshot, .events = events(t, seat)});
+  return base::make<WireViewResult>({.snapshot = snapshot, .events = events(t, t.forPeople, seat)});
+}
+
+void WindowViews::prepare(double seat) {
+  json(team(world->players[seat]->team));
 }
 
 base::Ref<sim::PlayerView> WindowViews::forBot(double seat) {
   Team& t = team(world->players[seat]->team);
-  const auto view = base::make<sim::PlayerView>({*t.rounded, seat, self(seat)});
+  if (!t.forBots && t.json) {
+    // The JSON is written: of the records it was written from only the events are still sent. The bots can have the rest.
+    t.forBots = base::make<sim::TeamView>(*t.forPeople);
+    t.forBots->events = copyValue(t.raw->events, true, *definitions);
+    sortByTick(t.forBots->events);
+  } else if (!t.forBots) {
+    t.forBots = rounded(t);
+  }
+  const auto view = base::make<sim::PlayerView>({*t.forBots, seat, self(seat)});
   view->players = view->players.slice();
   view->entities = view->entities.slice();
   view->structures = view->structures.slice();
   view->zones = view->zones.slice();
   view->objectives = view->objectives.slice();
-  view->events = events(t, seat);
+  view->events = events(t, t.forBots, seat);
   return view;
 }
 

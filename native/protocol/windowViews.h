@@ -3,7 +3,8 @@
 // equal in every value to toPlayerView(wireView(buildPlayerView(...))), without the way through JSON.
 //
 // Shared parts are immutable, as snapshots are (applyDelta): a bot gets lists of its own, but the records in them are
-// those of its team mates. Nothing in a view is an object of the world.
+// those of the other bots of its team, and the Program definitions those of all bots of the match. Nothing in a bot's
+// view is an object of the world or part of what people are sent: whatever a bot does to it, no message changes.
 #pragma once
 
 #include <array>
@@ -26,7 +27,7 @@ class ShownDefinitions {
  public:
   /** The copy that views show in place of the world's own object. */
   base::Ref<sim::ProgramDef> copyOf(const base::Ref<sim::ProgramDef>& def) const;
-  /** The JSON of such a copy. */
+  /** The JSON of such a copy, written when the copy was made: what a bot does to the copy does not change it. */
   base::Json jsonOf(const base::Ref<sim::ProgramDef>& copy) const;
 
  private:
@@ -41,6 +42,11 @@ class WindowViews {
 
   /** What a remote client is sent: as wireView(buildPlayerView(ctx, world, seat)). */
   base::Ref<WireViewResult> wire(double seat);
+  /**
+   * Writes what the team of `seat` is sent. Never needed; but called for the people before the bots get their views, it
+   * saves a copy, as the bots can then have the records that the messages were written from.
+   */
+  void prepare(double seat);
   /** What a bot is given: as toPlayerView of the same. */
   base::Ref<sim::PlayerView> forBot(double seat);
 
@@ -48,14 +54,20 @@ class WindowViews {
   /** A team's view at `tick`: commands handed in do not change it, a tick does. */
   struct Team {
     double tick = -1;
+    /** As the rules core builds it; it is copied and never handed out. */
     base::Ref<sim::TeamView> raw;
-    base::Ref<sim::TeamView> rounded;
+    /** Rounded, each made when first needed: the records the messages are written from, and those the bots are given. */
+    base::Ref<sim::TeamView> forPeople = nullptr;
+    base::Ref<sim::TeamView> forBots = nullptr;
+    /** The JSON of `forPeople`. */
     base::Null<base::JsonObject> json = base::none;
   };
   Team& team(double index);
+  base::Ref<sim::TeamView> rounded(const Team& t);
   base::JsonObject json(Team& t);
   base::Ref<sim::SelfView> self(double seat);
-  base::Array<sim::ViewEvent> events(Team& t, double seat);
+  /** The events of a seat: those its team has in `shown`, and its own. */
+  base::Array<sim::ViewEvent> events(const Team& t, const base::Ref<sim::TeamView>& shown, double seat);
 
   base::Ref<sim::MatchContext> ctx;
   base::Ref<sim::World> world;
