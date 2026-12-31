@@ -10,7 +10,7 @@
 #              --type <CMake build type>   (default RelWithDebInfo)
 #              --sanitize             address and undefined-behaviour sanitizers, in a build directory of its own; the
 #                                     tests' time limits are ten times the ordinary ones (CL_TEST_TIME_FACTOR)
-#              --jobs <n>             (default: all processors)
+#              --jobs <n>             (default: all processors, fewer when memory is short)
 #              --remote <host>        copy native/ and content/ to the host (an ssh name) and run there, when this
 #                                     machine should build nothing heavy
 #              --ephemeral            use a fresh remote directory and remove it on exit
@@ -18,7 +18,10 @@
 # Exit code: 0 if everything asked for succeeded.
 set -euo pipefail
 ROOT=$(cd "$(dirname "$0")/.." && pwd)
-COMPILER=clang; TYPE=RelWithDebInfo; SANITIZE=OFF; JOBS=$(nproc); REMOTE=""; EPHEMERAL=0; FORWARD=()
+COMPILER=clang; TYPE=RelWithDebInfo; SANITIZE=OFF; REMOTE=""; EPHEMERAL=0; FORWARD=()
+# One compiler takes up to 3 to 5 GB here: no more at once than the free memory holds.
+JOBS=$(nproc); FREE_GB=$(awk '/MemAvailable/ { print int($2 / 1048576) }' /proc/meminfo 2>/dev/null || true)
+if [ -n "$FREE_GB" ]; then FIT=$((FREE_GB / 3)); [ "$FIT" -ge 2 ] || FIT=2; [ "$JOBS" -le "$FIT" ] || JOBS=$FIT; fi
 while [ $# -gt 0 ]; do
   case "$1" in
     --compiler) COMPILER=$2; FORWARD+=("$1" "$2"); shift 2;;
