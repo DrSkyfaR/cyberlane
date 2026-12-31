@@ -101,6 +101,8 @@ class Room : public base::Self {
   base::Array<base::Null<base::Ref<HandWatch>>> hands = {};
   /** When the host last changed what is played, with others in the room (base::nowMs); 0: never. */
   double changedAt = 0;
+  /** The log has the line about players of one address in opposite teams (saySharedAddress) for this match. */
+  bool sharedAddressSaid = false;
 
  public:
   /**
@@ -205,6 +207,8 @@ class Room : public base::Self {
   void begin();
 
  private:
+  /** One line per match if sharedAddress() holds: at the start, and when a player comes back, maybe over another line. */
+  void saySharedAddress();
   void sendLoading();
 
  public:

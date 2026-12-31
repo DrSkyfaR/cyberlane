@@ -225,6 +225,38 @@ CL_TEST("one team per address: without the rule everybody sits where they like, 
   });
 }
 
+CL_TEST("one team per address: who comes back over the other team's address is let in, and the log says so once") {
+  const base::Array<std::string> lines;
+  with(strangers(base::make<LimitsPatch>({.addressOneTeam = true}), lines), [&](base::Ref<RunningServer> server) {
+    const auto ben = host(server, BEN);
+    const auto anna = guest(server, ben, ANNA, "Anna");
+    const auto cleo = guest(server, ben, CLEO, "Cleo");
+    test::equal(anna->room->you, 2, "against Ben");
+    start(ben);
+    ben->until([&] { return ben->views.length() > 0; }, 10000, "the match");
+    const auto said = [&] {
+      return lines.filter([](std::string l) { return base::includes(l, "one address play in opposite teams"); });
+    };
+    const auto back = [&](const std::string& address) {
+      const auto c = connect(server->wsUrl, "Anna", anna->token, true, address);
+      c->until([&] { return c->views.length() > 0; }, 10000, "her match");
+      test::equal(c->token, anna->token);
+      test::equal(c->start->seat, 2, "on her seat");
+      return c;
+    };
+    const auto phone = back("198.51.100.9");
+    test::equal(said().length(), 0, "an address of her own is no remark");
+    const auto shared = back(BEN);
+    test::equal(said().length(), 1);
+    test::ok(base::startsWith(said()[0], base::cat("room ", ben->room->code, ":")) && !base::includes(said()[0], BEN),
+             "as at the start, without the address");
+    const auto again = back(BEN);
+    test::equal(said().length(), 1, "once a match");
+    test::ok(!again->closed && !ben->closed && !cleo->closed, "nobody is thrown out");
+    for (const auto& c : {ben, anna, cleo, phone, shared, again}) c->close();
+  });
+}
+
 CL_TEST("start: after a change of what is played the others get a moment to see it") {
   const base::Array<std::string> lines;
   with(strangers(base::make<LimitsPatch>({.startDelayMs = 700}), lines), [&](base::Ref<RunningServer> server) {

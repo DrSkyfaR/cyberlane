@@ -92,7 +92,10 @@ The server decides everything, and a client is sent only what its team sees. Wha
 - **A second client.** Somebody with a client in each team sees both teams' sight. With `--address-one-team 1` players
   of one address cannot face each other as long as somebody of another address plays with them; among themselves
   (a family, with or without bots) they can, and with others they play in one team. Without the rule the log says when
-  it happens. A second client over another line, or a friend who tells what he sees, cannot be noticed.
+  it happens. It also says so, with the rule or without, when a player comes back into a running match from the address
+  of the other team; nobody is thrown out for that, since a family whose own line fails looks just the same. A second
+  client over another line, or a friend who tells what he sees, cannot be noticed. Neither can a household that has IPv4
+  and IPv6: its two addresses are not known to belong together, so it counts as two if the server's name leads to both.
 - **Automation levels.** Except "Fully scripted" a level is a promise of the official client, no protection. In matches
   at the levels "Human" and "Base scripts" the server looks at the orders of each seat (attack, attack-move, stop, cast,
   cancel) and writes one line if they come as no hand gives them: 480 within a minute, or 190 of 200 in the same quarter
@@ -119,14 +122,15 @@ names, codes or addresses, and only this machine gets it: a request that a proxy
 
 ### What is logged
 
-Standard output has one line for every room opened and closed and every match started and ended: the room's code,
-mode, map, seed and the number of humans; one more if players of one address face each other in a match with others,
-and one if a seat's orders come as no hand gives them (room, seat number and what was odd). No names, no tokens, no
-addresses. An **address** (an IPv6 one as its /64) is written in five cases only, for whoever has to block it: a
-connection closed for flooding, connections refused, wrong room codes refused, messages refused for their size (these
-three at most once a minute together for one address), and a message that caused an internal error. Those lines are
-limited to one a second for the whole server; what is left out is counted. How long they are kept is up to whatever
-keeps the output (journald, a file). Match logs hold no names and no addresses.
+Standard output has one line for every room opened and closed and every match started and ended: the room's code, mode,
+map, seed and the number of humans; one more if players of one address face each other in a match with others (at the
+start or after one of them came back, once a match), and one if a seat's orders come as no hand gives them (room, seat
+number and what was odd). No names, no tokens, no addresses. An **address** (an IPv6 one as its /64) is written in five
+cases only, for whoever has to block it: a connection closed for flooding, connections refused, wrong room codes
+refused, messages refused for their size (these three at most once a minute together for one address), and a message
+that caused an internal error. Those lines are limited to one a second for the whole server; what is left out is
+counted. How long they are kept is up to whatever keeps the output (journald, a file). Match logs hold no names and no
+addresses.
 
 ### The end
 

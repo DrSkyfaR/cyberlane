@@ -453,8 +453,16 @@ void Room::begin() {
   broadcast();
   services->log(base::cat("room ", code, ": match started (", modeId, " on ", mapId, ", seed ", seed, ", ",
                           plans.filter([&](SeatPlan p) { return p.is<SeatPlanHuman>(); }).length(), " human)"));
-  if (sharedAddress()) services->log(base::cat("room ", code, ": players of one address play in opposite teams"));
+  sharedAddressSaid = false;
+  saySharedAddress();
   if (services->onMatchStart.has()) (*services->onMatchStart)(self, match);
+}
+
+/** Nobody is thrown out for it: a family whose own line fails comes back over a neighbour's or a phone's. */
+void Room::saySharedAddress() {
+  if (sharedAddressSaid || !sharedAddress()) return;
+  sharedAddressSaid = true;
+  services->log(base::cat("room ", code, ": players of one address play in opposite teams"));
 }
 
 void Room::sendLoading() {
@@ -516,6 +524,7 @@ base::Ref<protocol::MatchStart> Room::matchStart(double seat) {
 void Room::resume(base::Ref<Session> s) {
   const auto seat = seatOf(s);
   if (!match || !loading || !seat.has()) return;
+  saySharedAddress();
   s->encoder->reset();
   s->send(base::make<protocol::ServerMessageStart>({.match = matchStart(*seat)}));
   match->showStart(*seat);
