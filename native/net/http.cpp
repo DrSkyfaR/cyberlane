@@ -154,6 +154,8 @@ class HttpConn : public Stream {
   /** Hands the socket and what was read after the request to a WebSocket; the server forgets this connection. */
   Fd takeSocket(std::string& leftover);
   [[nodiscard]] const std::string& remote() const { return remote_; }
+  /** The server waits for the other side: for a request to arrive whole, or for the end after the last answer. */
+  [[nodiscard]] bool waits() const { return !busy_ || finished_; }
   /**
    * Nothing is read while a request is being answered, while the other side leaves an answer unread, or while bytes of
    * the next request wait: requests sent ahead stay with the operating system, which stops the sender.
@@ -176,6 +178,8 @@ class HttpConn : public Stream {
 
   base::Ref<HttpServerImpl> server_;
   bool busy_ = false;
+  /** The last answer was written. */
+  bool finished_ = false;
   /** Between two requests of a kept-alive connection: the next byte starts a request, and its one timer. */
   bool idle_ = false;
   /** Where the search for the end of the head goes on. */
@@ -343,7 +347,7 @@ class HttpServerImpl : public HttpServer, public base::Self {
     port_ = bound;
     const auto self = base::self(this);
     listener_ = base::create<Listener>(fd, [self](Fd conn, std::string address) {
-      if (!self->admits(address)) {
+      if (!self->admits(address) || !self->makeRoom()) {
         closeSocket(conn);
         return;
       }
@@ -387,9 +391,23 @@ class HttpServerImpl : public HttpServer, public base::Self {
   base::Fn<void(base::Ref<HttpRequest>, base::Ref<Upgrade>)> upgradeHandler;
 
  private:
-  /** Whether there is room for one more connection from this address. */
+  /**
+   * Makes room for one more connection if all places are taken: of those the server waits for, the oldest goes. A client
+   * sends its request at once, so that connections that only hold a place keep nobody out. False if every place is
+   * taken by a request that is being answered.
+   */
+  bool makeRoom() {
+    if (static_cast<double>(conns_.size()) < maxConnections_) return true;
+    // The oldest come first.
+    const auto oldest = std::find_if(conns_.begin(), conns_.end(), [](const base::Ref<HttpConn>& c) { return c->waits(); });
+    if (oldest == conns_.end()) return false;
+    const base::Ref<HttpConn> conn = *oldest;
+    conn->close();
+    return true;
+  }
+
+  /** Whether one more connection from this address is within its limit. */
   [[nodiscard]] bool admits(const std::string& address) const {
-    if (static_cast<double>(conns_.size()) >= maxConnections_) return false;
     const auto same = std::count_if(conns_.begin(), conns_.end(), [&](const base::Ref<HttpConn>& c) { return c->remote() == address; });
     return static_cast<double>(same) < maxPerAddress_;
   }
@@ -432,6 +450,7 @@ void HttpConn::refuse(int status) {
 
 void HttpConn::finish() {
   busy_ = true;
+  finished_ = true;
   if (!isOpen()) return;
   armTimer(LINGER_TIMEOUT);
   endAfterFlush();

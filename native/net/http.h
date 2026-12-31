@@ -86,9 +86,9 @@ struct HttpServerOptions {
   /** Milliseconds an idle kept-alive connection stays open. Default 5000 (Node's). */
   base::Opt<double> keepAliveTimeout = base::none;
   /**
-   * Most HTTP connections open at once; one more is closed as soon as it is made. A WebSocket handed out by `accept`
-   * does not count any more: whoever takes it counts it. Keep both together well below the process's limit on open
-   * files. Default 256.
+   * Most HTTP connections open at once. For one more, the oldest is closed that has not sent a whole request or has got
+   * its last answer; the new one itself if there is none. A WebSocket handed out by `accept` does not count any more:
+   * whoever takes it counts it. Keep both together well below the process's limit on open files. Default 256.
    */
   base::Opt<double> maxConnections = base::none;
   /**

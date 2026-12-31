@@ -244,22 +244,48 @@ CL_TEST("hostile: a WebSocket leaves nothing behind in the HTTP server") {
   test::equal(server.http->connections(), 0.0);
 }
 
-CL_TEST("hostile: connections above the limit are closed at once, and a place is free again when one ends") {
+CL_TEST("hostile: connections that only hold a place make room for the next one") {
   EchoServer server(base::make<HttpServerOptions>({.maxConnections = 3.0}));
   server.start();
   base::Array<base::Ref<RawClient>> silent{};
-  for (int i = 0; i < 5; i++) silent.push(RawClient::open(server.http, ""));
-  const auto open = [&] {
-    return silent.filter([](const base::Ref<RawClient>& raw) { return !raw->ended; });
-  };
-  test::ok(runUntil([&] { return open().length() == 3; }, 2000), "two are closed");
-  runFor(50);
-  test::equal(open().length(), 3.0);
-  test::equal(server.http->connections(), 3.0);
-  open()[0]->end();
-  test::ok(runUntil([&] { return server.http->connections() == 2; }, 2000), "one ended");
-  test::equal(awaitFetch(server.httpUrl("/healthz"))->status, 200.0);
+  // Without a request, with half of one, and one that stays although it was refused.
+  for (const std::string request : {"", "GET / HTTP/1.1\r\n", "nonsense\r\n\r\n"}) {
+    silent.push(RawClient::open(server.http, request));
+    silent[silent.length() - 1]->holding = true;
+    test::ok(runUntil([&] { return server.http->connections() == silent.length(); }, 2000), "taken");
+  }
+  test::ok(runUntil([&] { return !silent[2]->got.empty(); }, 2000), "refused");
+  // Three places are held at any time, and still everybody who asks for something is served.
+  for (int i = 0; i < 10; i++) {
+    test::equal(awaitFetch(server.httpUrl("/healthz"))->status, 200.0);
+    silent.push(RawClient::open(server.http, ""));
+    runFor(10);
+    test::ok(server.http->connections() <= 3, "never more than the limit");
+  }
+  Client player(server.url());
+  test::ok(runUntil([&] { return player.opened; }, 2000), "a player is let in");
   for (const auto& raw : silent) raw->end();
+}
+
+CL_TEST("hostile: requests that are being answered keep their places, and one more connection is closed at once") {
+  const auto http = createServer(base::make<HttpServerOptions>({.maxConnections = 2.0}));
+  base::Array<base::Ref<HttpResponse>> pending{};
+  http->onRequest([&](base::Ref<HttpRequest> /*req*/, base::Ref<HttpResponse> res) { pending.push(res); });
+  http->listen(0, "127.0.0.1");
+  const auto first = RawClient::open(http, HEALTH_REQUEST);
+  const auto second = RawClient::open(http, HEALTH_REQUEST);
+  test::ok(runUntil([&] { return pending.length() == 2; }, 2000), "asked");
+  const auto third = RawClient::open(http, HEALTH_REQUEST);
+  test::ok(runUntil([&] { return third->ended; }, 2000), "closed");
+  test::equal(third->got, std::string());
+  for (const auto& res : pending) res->end("done");
+  test::ok(runUntil([&] { return first->got.find("done") != std::string::npos && second->got.find("done") != std::string::npos; }, 2000), "answered");
+  const auto fourth = RawClient::open(http, HEALTH_REQUEST);
+  test::ok(runUntil([&] { return pending.length() == 3; }, 2000), "an idle one made room");
+  pending.splice(0);
+  for (const auto& raw : {first, second, fourth}) raw->end();
+  http->close();
+  http->closeAllConnections();
 }
 
 CL_TEST("hostile: the limit for one address; a WebSocket handed out does not count") {
