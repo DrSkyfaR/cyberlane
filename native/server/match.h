@@ -16,6 +16,7 @@
 #include "net/loop.h"
 #include "protocol/snapshot.h"
 #include "protocol/windowViews.h"
+#include "server/basis.h"
 #include "server/matchlog.h"
 #include "sim/context.h"
 #include "sim/systems/events.h"
@@ -66,6 +67,8 @@ class LiveMatch;
 
 struct LiveMatchOptions {
   base::Ref<league::MatchContent> content;
+  /** What matches with this content share, if the caller keeps it; else the match makes its own. */
+  base::Opt<base::Ref<MatchBasis>> basis = base::none;
   double seed;
   base::Array<SeatPlan> seats;
   /** 1 = real time. Tests run the clock faster. */
@@ -83,7 +86,7 @@ struct LiveMatchOptions {
   /** An exception inside the tick loop; the match is ended as aborted. */
   base::Opt<base::Fn<void(base::Json err)>> onError = base::none;
 };
-CL_FIELDS(LiveMatchOptions, content, seed, seats, speed, clock, logFile, onView, onEnd, onBoundary, onBotError, onError);
+CL_FIELDS(LiveMatchOptions, content, basis, seed, seats, speed, clock, logFile, onView, onEnd, onBoundary, onBotError, onError);
 
 struct SubmitResultTrue {
   bool ok = true;

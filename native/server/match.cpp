@@ -19,9 +19,6 @@
 
 namespace cl::server {
 
-template <class T>
-static T cloneJson(T v);
-
 namespace {
 class RealClockObject : public MatchClock {
  public:
@@ -38,17 +35,14 @@ base::Ref<MatchClock> REAL_CLOCK() {
 
 constexpr double TICK_RATE_FALLBACK = 30;
 
-template <class T>
-static T cloneJson(T v) {
-  return base::deepClone(v);
-}
-
 LiveMatch::LiveMatch(base::Ref<LiveMatchOptions> opts) {
   this->opts = opts;
   clock = opts->clock.has() ? *opts->clock : REAL_CLOCK();
   content = opts->content;
   seed = opts->seed;
-  ctx = sim::createContext(content->map, content->balance, content->mode, content->pricing);
+  const auto basis = opts->basis.has() ? *opts->basis : createMatchBasis(content);
+  if (basis->content != content) throw base::Error("match: the basis belongs to other content");
+  ctx = basis->ctx;
   if (opts->seats.length() != ctx->seats) throw base::Error(base::cat("match needs ", ctx->seats, " seats, got ", opts->seats.length()));
   world = sim::createWorld(ctx, opts->seed);
   seats = opts->seats.slice();
@@ -64,12 +58,12 @@ LiveMatch::LiveMatch(base::Ref<LiveMatchOptions> opts) {
                                                             .seed = opts->seed,
                                                             .tickRate = ctx->rules->tickRate,
                                                             .windowTicks = ctx->windowTicks,
-                                                            // Each bot gets its own copy of the public content.
-                                                            .map = cloneJson(ctx->map),
-                                                            .balance = cloneJson(ctx->balance),
-                                                            .mode = cloneJson(ctx->mode),
-                                                            .pricing = cloneJson(opts->content->pricing),
+                                                            .map = basis->map,
+                                                            .balance = basis->balance,
+                                                            .mode = basis->mode,
+                                                            .pricing = basis->pricing,
                                                             .lane = plan.as<SeatPlanBot>()->lane,
+                                                            .preview = basis->preview,
                                                         }));
   });
   const double tickRate = base::truthyOr(ctx->rules->tickRate, TICK_RATE_FALLBACK);
