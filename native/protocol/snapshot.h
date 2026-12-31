@@ -80,7 +80,25 @@ base::Ref<sim::PlayerView> toPlayerView(Snapshot snapshot, base::Array<sim::View
 /** True if the two snapshots cannot be bridged by a delta (another seat, or the fixed lists changed length). */
 bool needsKeyframe(Snapshot prev, Snapshot next);
 
-SnapshotDelta diffSnapshot(Snapshot prev, Snapshot next);
+/**
+ * What the deltas of one window have in common. The snapshots of a team's seats share their lists of players, structures
+ * and entities (windowViews.h), so what a delta says about these lists is worked out for the first seat and handed to the
+ * next ones that have the same lists before and after. Only the last answer is kept. One object per match; what it
+ * hands out is part of several deltas and must be treated as immutable, as snapshots are.
+ */
+class SharedDeltas {
+ public:
+  /** The part of a delta about the lists: `players`, `structures`, `add`, `upd` and `del`, as far as needed. */
+  base::JsonObject lists(Snapshot prev, Snapshot next);
+
+ private:
+  base::Array<base::Json> lastFrom;
+  base::Array<base::Json> lastTo;
+  base::Null<base::JsonObject> last = base::none;
+};
+
+/** What changed from `prev` to `next`. The answer is the same with and without `shared`. */
+SnapshotDelta diffSnapshot(Snapshot prev, Snapshot next, base::Null<base::Ref<SharedDeltas>> shared = base::none);
 
 /**
  * Applies a delta and returns the new snapshot. `prev` is not changed; unchanged entities, players and structures
@@ -97,7 +115,8 @@ class ViewEncoder {
   /** The next message will carry a full snapshot (new connection, reconnect, or a skipped message). */
   void reset();
 
-  base::Ref<ViewMessage> message(Snapshot snapshot, base::Array<sim::ViewEvent> events);
+  /** `shared`: what the encoders of one match have in common; without it each works on its own. */
+  base::Ref<ViewMessage> message(Snapshot snapshot, base::Array<sim::ViewEvent> events, base::Null<base::Ref<SharedDeltas>> shared = base::none);
 };
 
 /** Client side: rebuilds full views from view messages. Returns null for a delta without a base. */

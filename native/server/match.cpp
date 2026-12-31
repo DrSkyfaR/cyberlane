@@ -15,7 +15,6 @@
 #include "sim/systems/commands.h"
 #include "sim/systems/hashState.h"
 #include "sim/systems/step.h"
-#include "sim/view/view.h"
 #include "sim/world/world.h"
 
 namespace cl::server {
@@ -131,12 +130,10 @@ void LiveMatch::start() {
 void LiveMatch::showStart(base::Opt<double> seat) {
   if (running || ended) return;
   shownStart = true;
+  auto views = this->views();
   for (double i = 0; i < ctx->seats; i++) {
     if ((seat.has() && i != *seat) || seats[i].is<SeatPlanBot>()) continue;
-    const auto wireViewResult = protocol::wireView(sim::buildPlayerView(ctx, world, i));
-    const auto snapshot = wireViewResult->snapshot;
-    const auto events = wireViewResult->events;
-    if (opts->onView.has()) (*opts->onView)(i, snapshot, events);
+    sendView(i, views);
   }
 }
 
@@ -248,16 +245,14 @@ void LiveMatch::boundary(bool toHumans) {
   entry = base::make<league::LogWindow>({.w = sim::currentWindow(ctx, world), .h = sim::hashWorld(world)});
   perWindow.fill(0);
   stats->windows++;
+  auto views = this->views();
   for (double seat = 0; seat < ctx->seats; seat++) {
     const auto bot = bots[seat];
     if (!bot && !toHumans) continue;
-    const auto wireViewResult = protocol::wireView(sim::buildPlayerView(ctx, world, seat));
-    const auto snapshot = wireViewResult->snapshot;
-    const auto events = wireViewResult->events;
     if (bot) {
-      runBot(seat, *bot, snapshot, events);
+      runBot(seat, *bot, views.forBot(seat));
     } else {
-      if (opts->onView.has()) (*opts->onView)(seat, snapshot, events);
+      sendView(seat, views);
     }
   }
   if (opts->onBoundary.has()) (*opts->onBoundary)(base::self(this));
@@ -267,10 +262,10 @@ void LiveMatch::boundary(bool toHumans) {
 }
 
 /** A bot gets exactly what a remote client reconstructs from its messages, and its commands take the same path. */
-void LiveMatch::runBot(double seat, base::Ref<bots::Bot> bot, protocol::Snapshot snapshot, base::Array<sim::ViewEvent> events) {
+void LiveMatch::runBot(double seat, base::Ref<bots::Bot> bot, base::Ref<sim::PlayerView> view) {
   base::Json cmds;
   try {
-    cmds = base::toJson(bot->onWindow(protocol::toPlayerView(snapshot, events)));
+    cmds = base::toJson(bot->onWindow(view));
   } catch (const std::exception& err) {
     bots.set(seat, base::none);
     if (opts->onBotError.has()) (*opts->onBotError)(seat, base::Json(std::string(err.what())));
@@ -299,15 +294,23 @@ void LiveMatch::finish(bool aborted, bool sendFinalViews) {
   }
   if (sendFinalViews) {
     // The match ended inside a window: humans get one last view with the end of the match in it.
+    auto views = this->views();
     for (double seat = 0; seat < ctx->seats; seat++) {
       if (bots[seat] || seats[seat].is<SeatPlanBot>()) continue;
-      const auto wireViewResult = protocol::wireView(sim::buildPlayerView(ctx, world, seat));
-      const auto snapshot = wireViewResult->snapshot;
-      const auto events = wireViewResult->events;
-      if (opts->onView.has()) (*opts->onView)(seat, snapshot, events);
+      sendView(seat, views);
     }
   }
   if (opts->onEnd.has()) (*opts->onEnd)(base::self(this));
+}
+
+protocol::WindowViews LiveMatch::views() {
+  return {ctx, world, definitions};
+}
+
+void LiveMatch::sendView(double seat, protocol::WindowViews& views) {
+  if (!opts->onView.has()) return;
+  const auto wire = views.wire(seat);
+  (*opts->onView)(seat, wire->snapshot, wire->events);
 }
 
 }  // namespace cl::server

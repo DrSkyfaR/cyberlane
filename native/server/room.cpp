@@ -330,9 +330,10 @@ void Room::begin() {
   const std::string roomCode = code;
   const auto opts = base::make<LiveMatchOptions>(
       {.content = content, .seed = seed, .seats = plans, .speed = services->speed, .clock = services->clock, .logFile = logFile});
-  opts->onView = [weak](double seat, protocol::Snapshot snapshot, base::Array<sim::ViewEvent> events) {
+  opts->onView = [weak, deltas = base::create<protocol::SharedDeltas>()](double seat, protocol::Snapshot snapshot,
+                                                                         base::Array<sim::ViewEvent> events) {
     if (const auto room = weak.lock())
-      if (const auto s = room->seats[seat]) s->sendView(snapshot, events);
+      if (const auto s = room->seats[seat]) s->sendView(snapshot, events, deltas);
   };
   opts->onBoundary = [weak](base::Ref<LiveMatch> m) {
     if (const auto room = weak.lock())
