@@ -1,6 +1,9 @@
 // A* on the nav layer of the grid, followed by string pulling. Integer costs keep the search exact.
 #pragma once
 
+#include <cstdint>
+#include <vector>
+
 #include "base/base.h"
 #include "sim/world/grid.h"
 
@@ -14,7 +17,8 @@ struct PathScratch {
   base::Uint32Array seen;
   base::Uint32Array closed;
   double generation;
-  base::Array<double> heap;
+  /** Cells to look at next, a binary heap. Kept so that a search needs no new memory. */
+  std::vector<std::int32_t> heap;
   base::Array<double> cells;
 };
 CL_FIELDS(PathScratch, g, f, parent, seen, closed, generation, heap, cells);
