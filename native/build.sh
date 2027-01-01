@@ -113,7 +113,8 @@ cmake -S "$ROOT/native" -B "$OUT" -G Ninja -DCMAKE_CXX_COMPILER="$CXX" -DCMAKE_B
   || { cat "$OUT.configure.log"; exit 1; }
 
 case "$COMMAND" in
-  format|format-check) cmake --build "$OUT" --target "$COMMAND";;
+  # Every part, also behind one that is not in order (-k 0).
+  format|format-check) cmake --build "$OUT" -j "$(nproc)" --target "$COMMAND" -- -k 0;;
   build|tidy) cmake --build "$OUT" -j "$JOBS";;
   test) cmake --build "$OUT" -j "$JOBS" && ctest --test-dir "$OUT" --output-on-failure -j "$JOBS" ${FILTER:+-R "$FILTER"};;
   # Everything that builds is built and tested, also when one file does not compile; the exit code says it did not.
