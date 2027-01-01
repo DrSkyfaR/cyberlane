@@ -96,6 +96,19 @@ if(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/third_party/CMakeLists.txt")
 endif()
 
 # ---- modules -------------------------------------------------------------------------------------------------------
+# The rules core is built with and without its state hasher: the oracle's replayer links a hasher of its own that also
+# records the words it is fed (native/oracle/README.md, "The words of the state hash"). Everything else of the core is
+# compiled once, for both libraries.
+file(GLOB_RECURSE sim_sources CONFIGURE_DEPENDS "sim/*.cpp")
+set(sim_sources_without_hash ${sim_sources})
+list(FILTER sim_sources_without_hash EXCLUDE REGEX "/sim/math/hash\\.cpp$")
+if(sim_sources_without_hash)
+  add_library(cl_sim_objects OBJECT ${sim_sources_without_hash})
+  target_link_libraries(cl_sim_objects PRIVATE cl_flags)
+  add_library(cl_sim_without_hash STATIC $<TARGET_OBJECTS:cl_sim_objects>)
+  target_link_libraries(cl_sim_without_hash PUBLIC cl_flags cl_base)
+endif()
+
 # A module without a source file yet is an interface library, so that the tree always configures.
 file(STRINGS cmake/modules.txt CL_MODULE_LINES)
 set(CL_MODULES "")
@@ -110,6 +123,10 @@ foreach(line IN LISTS CL_MODULE_LINES)
     # A file that holds a program's `main` is no part of a library (the league's command line).
     list(FILTER sources EXCLUDE REGEX "/league/cli/main\\.cpp$")
     list(TRANSFORM dependencies PREPEND cl_ OUTPUT_VARIABLE dependency_targets)
+    if(module STREQUAL "sim" AND TARGET cl_sim_objects)
+      list(REMOVE_ITEM sources ${sim_sources_without_hash})
+      list(APPEND sources $<TARGET_OBJECTS:cl_sim_objects>)
+    endif()
     if(sources)
       add_library(cl_${module} STATIC ${sources})
       target_link_libraries(cl_${module} PUBLIC cl_flags ${dependency_targets})
@@ -137,16 +154,6 @@ if(TARGET cl_lua AND TARGET cl_script)
   else()
     target_link_libraries(cl_script PUBLIC cl_lua)
   endif()
-endif()
-
-# The rules core without its state hasher: the oracle's replayer links a hasher of its own that also records the words
-# it is fed (native/oracle/README.md, "The words of the state hash").
-file(GLOB_RECURSE sim_sources CONFIGURE_DEPENDS "sim/*.cpp")
-set(sim_sources_without_hash ${sim_sources})
-list(FILTER sim_sources_without_hash EXCLUDE REGEX "/sim/math/hash\\.cpp$")
-if(sim_sources_without_hash)
-  add_library(cl_sim_without_hash STATIC ${sim_sources_without_hash})
-  target_link_libraries(cl_sim_without_hash PUBLIC cl_flags cl_base)
 endif()
 
 # The seam to the Unreal client (native/client/view): headers only until native/client is written. Each header must
