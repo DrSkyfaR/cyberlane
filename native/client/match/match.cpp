@@ -1178,8 +1178,8 @@ void Match::updateQueuedCast(double est) {
               : base::none,
       .died = this->deadUnits.has(q->target),
       .castRange = q->info->stages[base::min(stage, q->info->stages.length() - 1)]->castRange,
-      // The unit is drawn 1.5 windows in the past, and a cast applies about one window from now.
-      .aheadTicks = this->timeline->delay + this->match->windowTicks,
+      // The unit is drawn in the past, and a cast applies about one window from now.
+      .aheadTicks = this->timeline->delay(this->now) + this->match->windowTicks,
       .tickRate = this->match->tickRate,
       .check = [&](double tx, double ty) { return probe(tx, ty)->reason; },
   }));
@@ -1323,7 +1323,7 @@ base::Null<base::Ref<MatchFrame>> Match::step(double now, double dtMs) {
   if (!view) return base::none;
   const auto seconds = dtMs / 1000;
   const auto est = this->timeline->now(now);
-  const auto renderTick = est - this->timeline->delay;
+  const auto renderTick = this->timeline->renderTick(now);
   this->renderTick = renderTick;
   if (!view->self->alive) this->conceal->reset();
   const auto ownConcealed = view->self->alive && this->conceal->hidden(view->self->hidden, est);
