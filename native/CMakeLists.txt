@@ -63,7 +63,9 @@ if(CMAKE_CXX_COMPILER_ID STREQUAL "GNU")
   target_compile_options(cl_flags INTERFACE -Wno-return-type)
 endif()
 target_include_directories(cl_flags INTERFACE "${CMAKE_CURRENT_SOURCE_DIR}")
-target_compile_definitions(cl_flags INTERFACE "CL_CONTENT_DIR=\"${CL_CONTENT_DIR}\"")
+# Only base/host.cpp reads it. As a flag of every file it would differ between two checkouts, and a compiler cache
+# could share nothing between them.
+set_source_files_properties(base/host.cpp PROPERTIES COMPILE_DEFINITIONS "CL_CONTENT_DIR=\"${CL_CONTENT_DIR}\"")
 if(CL_SANITIZE)
   target_compile_options(cl_flags INTERFACE -fsanitize=address,undefined -fno-omit-frame-pointer)
   target_link_options(cl_flags INTERFACE -fsanitize=address,undefined)
