@@ -11,6 +11,8 @@
 #              --sanitize             address and undefined-behaviour sanitizers, in a build directory of its own; the
 #                                     tests' time limits are ten times the ordinary ones (CL_TEST_TIME_FACTOR)
 #              --jobs <n>             (default: all processors, fewer when memory is short)
+#              --no-cache             compile everything anew; else ccache, when it is installed, gives back what this or
+#                                     another checkout on this machine has compiled before (its own settings hold)
 #              --remote <host>        copy native/ and content/ to the host (an ssh name) and run there, when this
 #                                     machine should build nothing heavy
 #              --ephemeral            use a fresh remote directory and remove it on exit
@@ -18,7 +20,7 @@
 # Exit code: 0 if everything asked for succeeded.
 set -euo pipefail
 ROOT=$(cd "$(dirname "$0")/.." && pwd)
-COMPILER=clang; TYPE=RelWithDebInfo; SANITIZE=OFF; REMOTE=""; EPHEMERAL=0; FORWARD=()
+COMPILER=clang; TYPE=RelWithDebInfo; SANITIZE=OFF; REMOTE=""; EPHEMERAL=0; CACHE=1; FORWARD=()
 # One compiler takes up to 3 to 5 GB here: no more at once than the free memory holds.
 JOBS=$(nproc); FREE_GB=$(awk '/MemAvailable/ { print int($2 / 1048576) }' /proc/meminfo 2>/dev/null || true)
 if [ -n "$FREE_GB" ]; then FIT=$((FREE_GB / 3)); [ "$FIT" -ge 2 ] || FIT=2; [ "$JOBS" -le "$FIT" ] || JOBS=$FIT; fi
@@ -28,6 +30,7 @@ while [ $# -gt 0 ]; do
     --type) TYPE=$2; FORWARD+=("$1" "$2"); shift 2;;
     --sanitize) SANITIZE=ON; FORWARD+=("$1"); shift;;
     --jobs) JOBS=$2; FORWARD+=("$1" "$2"); shift 2;;
+    --no-cache) CACHE=0; FORWARD+=("$1"); shift;;
     --remote) REMOTE=${2:?missing remote host}; shift 2;;
     --ephemeral) EPHEMERAL=1; shift;;
     *) break;;
@@ -94,8 +97,18 @@ case "$COMPILER" in
 esac
 OUT="$ROOT/native/out/$COMPILER-$TYPE"; [ $SANITIZE = ON ] && OUT="$OUT-san"
 TIDY=OFF; [ "$COMMAND" = tidy ] && { TIDY=ON; OUT="$OUT-tidy"; }
+LAUNCHER=""
+if (( CACHE )); then
+  # A launcher the environment names goes before ccache: an empty one handed to CMake would switch it off.
+  LAUNCHER="${CMAKE_CXX_COMPILER_LAUNCHER:-}"
+  if [ -z "$LAUNCHER" ] && command -v ccache >/dev/null; then LAUNCHER=ccache; fi
+  # Paths below the checkout do not count, so that every checkout shares the cache. In depend mode a file that is not in
+  # it costs no second run of the preprocessor: what it includes is read from the list the compiler writes for Ninja.
+  export CCACHE_BASEDIR="${CCACHE_BASEDIR:-$ROOT}" CCACHE_DEPEND="${CCACHE_DEPEND:-1}"
+fi
 mkdir -p "$ROOT/native/out"
 cmake -S "$ROOT/native" -B "$OUT" -G Ninja -DCMAKE_CXX_COMPILER="$CXX" -DCMAKE_BUILD_TYPE="$TYPE" \
+  -DCMAKE_C_COMPILER_LAUNCHER="$LAUNCHER" -DCMAKE_CXX_COMPILER_LAUNCHER="$LAUNCHER" \
   -DCL_SANITIZE=$SANITIZE -DCL_TIDY=$TIDY -DCL_CONTENT_DIR="$ROOT/content" >"$OUT.configure.log" 2>&1 \
   || { cat "$OUT.configure.log"; exit 1; }
 

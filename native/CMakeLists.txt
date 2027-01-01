@@ -27,6 +27,14 @@ endif()
 math(EXPR CL_TEST_TIMEOUT "600 * ${CL_TEST_TIME_FACTOR}")
 set(CL_CONTENT_DIR "${CMAKE_CURRENT_SOURCE_DIR}/../content" CACHE PATH "The content/ directory the tests read")
 
+# ---- a compiler cache ----------------------------------------------------------------------------------------------
+# With ccache in front of the compiler (build.sh, or CMAKE_CXX_COMPILER_LAUNCHER) the debug information names the files
+# from the root of the repository: the same object then serves every checkout, and none names the files of another one.
+if(CMAKE_CXX_COMPILER_LAUNCHER MATCHES "ccache" AND NOT MSVC)
+  get_filename_component(CL_REPO_DIR "${CMAKE_CURRENT_SOURCE_DIR}/.." ABSOLUTE)
+  add_compile_options("-ffile-prefix-map=${CL_REPO_DIR}=.")
+endif()
+
 # ---- flags ---------------------------------------------------------------------------------------------------------
 file(STRINGS cmake/flags.txt CL_FLAG_LINES)
 set(CL_FLAGS "")
