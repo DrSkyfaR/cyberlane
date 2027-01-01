@@ -70,6 +70,7 @@ Match::Match(base::Ref<protocol::MatchStart> match, base::Ref<MatchLink> link, b
            .height = match->map->height}))),
       link(link),
       settings(settings),
+      lateViews(base::create<LateViews>(nav, match->tickRate)),
       gate(base::create<ActionGate>(match->windowTicks)),
       revealTicks(base::round(match->balance->operative->revealAfterActSeconds.orElse(2) * match->tickRate)),
       lookup([this](double id) -> base::Null<base::Ref<TargetInfo>> {
@@ -1346,7 +1347,7 @@ base::Null<base::Ref<MatchFrame>> Match::step(double now, double dtMs) {
     copy->structures = presented->structures;
     return copy;
   }();
-  const auto states = ip ? interpolate(*ip) : base::Array<base::Ref<EntityState>>{};
+  const auto states = this->lateViews->draw(this->timeline, renderTick, view->self->id);
   this->statesNow.clear();
   for (const auto& s : states) {
     this->setLastPos(s->e->id, s->x, s->y, s->e->radius, s->e->team, base::str(s->e->kind), s->e->subtype, s->e->maxIntegrity);
