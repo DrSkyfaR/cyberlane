@@ -18,6 +18,8 @@ endif()
 
 option(CL_TIDY "Run clang-tidy on every file while building" OFF)
 option(CL_SANITIZE "Build with the address and undefined-behaviour sanitizers" OFF)
+option(CL_LINE_DEBUG_INFO "Debug information of RelWithDebInfo holds functions, files and lines only (-g1), no variables" OFF)
+set(CL_LINKER "" CACHE STRING "The linker of the programs, as -fuse-ld takes it (lld, mold); empty: the compiler's own")
 # How much more time a test may take than in an ordinary build: its limit in CTest and every budget it checks on the
 # machine's clock (test::timeLimit in base/test.h) are multiplied by it. Ordinary builds keep their limits.
 set(CL_TEST_TIME_FACTOR 1)
@@ -33,6 +35,16 @@ set(CL_CONTENT_DIR "${CMAKE_CURRENT_SOURCE_DIR}/../content" CACHE PATH "The cont
 if(CMAKE_CXX_COMPILER_LAUNCHER MATCHES "ccache" AND NOT MSVC)
   get_filename_component(CL_REPO_DIR "${CMAKE_CURRENT_SOURCE_DIR}/.." ABSOLUTE)
   add_compile_options("-ffile-prefix-map=${CL_REPO_DIR}=.")
+endif()
+
+# ---- debug information and linker ------------------------------------------------------------------------------------
+# What build.sh asks for; whoever configures this directory himself (the package builds) gets neither. 270 programs hold
+# the whole game each, and nearly all of their bytes, and of the linker's time, are debug information.
+if(CL_LINE_DEBUG_INFO AND NOT MSVC)
+  add_compile_options("$<$<CONFIG:RelWithDebInfo>:-g1>")
+endif()
+if(CL_LINKER AND NOT MSVC)
+  add_link_options("-fuse-ld=${CL_LINKER}")
 endif()
 
 # ---- flags ---------------------------------------------------------------------------------------------------------

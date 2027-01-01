@@ -11,6 +11,11 @@
 #              --sanitize             address and undefined-behaviour sanitizers, in a build directory of its own; the
 #                                     tests' time limits are ten times the ordinary ones (CL_TEST_TIME_FACTOR)
 #              --jobs <n>             (default: all processors, fewer when memory is short)
+#              --debug-info line|full (default line) what RelWithDebInfo says about the code: functions, files and lines,
+#                                     enough for stack traces and the sanitizers' reports, or for a debugger the
+#                                     variables too (28 GB of programs instead of 8)
+#              --linker <name>        as the compiler's -fuse-ld takes it; default: lld when it is installed, else the
+#                                     compiler's own, which "" asks for too
 #              --no-cache             compile everything anew; else ccache, when it is installed, gives back what this or
 #                                     another checkout on this machine has compiled before (its own settings hold)
 #              --remote <host>        copy native/ and content/ to the host (an ssh name) and run there, when this
@@ -20,7 +25,7 @@
 # Exit code: 0 if everything asked for succeeded.
 set -euo pipefail
 ROOT=$(cd "$(dirname "$0")/.." && pwd)
-COMPILER=clang; TYPE=RelWithDebInfo; SANITIZE=OFF; REMOTE=""; EPHEMERAL=0; CACHE=1; FORWARD=()
+COMPILER=clang; TYPE=RelWithDebInfo; SANITIZE=OFF; REMOTE=""; EPHEMERAL=0; CACHE=1; DEBUG_INFO=line; LINKER=auto; FORWARD=()
 # One compiler takes up to 3 to 5 GB here: no more at once than the free memory holds.
 JOBS=$(nproc); FREE_GB=$(awk '/MemAvailable/ { print int($2 / 1048576) }' /proc/meminfo 2>/dev/null || true)
 if [ -n "$FREE_GB" ]; then FIT=$((FREE_GB / 3)); [ "$FIT" -ge 2 ] || FIT=2; [ "$JOBS" -le "$FIT" ] || JOBS=$FIT; fi
@@ -30,6 +35,8 @@ while [ $# -gt 0 ]; do
     --type) TYPE=$2; FORWARD+=("$1" "$2"); shift 2;;
     --sanitize) SANITIZE=ON; FORWARD+=("$1"); shift;;
     --jobs) JOBS=$2; FORWARD+=("$1" "$2"); shift 2;;
+    --debug-info) DEBUG_INFO=$2; FORWARD+=("$1" "$2"); shift 2;;
+    --linker) LINKER=$2; FORWARD+=("$1" "$2"); shift 2;;
     --no-cache) CACHE=0; FORWARD+=("$1"); shift;;
     --remote) REMOTE=${2:?missing remote host}; shift 2;;
     --ephemeral) EPHEMERAL=1; shift;;
@@ -95,6 +102,12 @@ case "$COMPILER" in
   gcc) CXX=g++;;
   *) echo "unknown compiler $COMPILER" >&2; exit 2;;
 esac
+case "$DEBUG_INFO" in
+  line) LINE_INFO=ON;;
+  full) LINE_INFO=OFF;;
+  *) echo "unknown debug information $DEBUG_INFO" >&2; exit 2;;
+esac
+if [ "$LINKER" = auto ]; then LINKER=""; if command -v ld.lld >/dev/null; then LINKER=lld; fi; fi
 OUT="$ROOT/native/out/$COMPILER-$TYPE"; [ $SANITIZE = ON ] && OUT="$OUT-san"
 TIDY=OFF; [ "$COMMAND" = tidy ] && { TIDY=ON; OUT="$OUT-tidy"; }
 LAUNCHER=""
@@ -109,6 +122,7 @@ fi
 mkdir -p "$ROOT/native/out"
 cmake -S "$ROOT/native" -B "$OUT" -G Ninja -DCMAKE_CXX_COMPILER="$CXX" -DCMAKE_BUILD_TYPE="$TYPE" \
   -DCMAKE_C_COMPILER_LAUNCHER="$LAUNCHER" -DCMAKE_CXX_COMPILER_LAUNCHER="$LAUNCHER" \
+  -DCL_LINE_DEBUG_INFO=$LINE_INFO -DCL_LINKER="$LINKER" \
   -DCL_SANITIZE=$SANITIZE -DCL_TIDY=$TIDY -DCL_CONTENT_DIR="$ROOT/content" >"$OUT.configure.log" 2>&1 \
   || { cat "$OUT.configure.log"; exit 1; }
 
