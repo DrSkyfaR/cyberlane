@@ -281,6 +281,12 @@ class Record {
     const auto& entry = entries[position++];
     return {&entry.key, &entry.value};
   }
+  /** The named entry that was added as number `position` (from 0), as long as nothing was removed; else nobody's. */
+  [[nodiscard]] NamedEntry namedAt(std::size_t position) const {
+    const auto& entries = data_->named.entries;
+    if (position >= entries.size() || !entries[position].live) return {};
+    return {&entries[position].key, &entries[position].value};
+  }
 
   /** `Object.keys(o)`: a new list. */
   [[nodiscard]] Array<K> keys() const {

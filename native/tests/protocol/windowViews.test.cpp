@@ -1,6 +1,7 @@
 // The views as the server builds them for a whole window (windowViews.h, SharedDeltas) against the straightforward way,
-// seat by seat: buildPlayerView, wireView, toPlayerView, and a delta that shares nothing. Compared as texts, so that the
-// order of the keys counts too.
+// seat by seat: buildPlayerView, wireView, toPlayerView, and a message that shares nothing. Compared as texts, so that the
+// order of the keys counts too. The other way knows one seat only, so an equal text is also the proof that nothing of the
+// other team got into a view.
 #include "protocol/windowViews.h"
 
 #include <string>
@@ -10,6 +11,8 @@
 #include "bots/api.h"
 #include "bots/index.h"
 #include "league/content.h"
+#include "protocol/codec.h"
+#include "protocol/messages.h"
 #include "protocol/snapshot.h"
 #include "sim/context.h"
 #include "sim/math/prng.h"
@@ -36,6 +39,8 @@ struct Seen {
   double compared = 0;
   double privateEvents = 0;
   double deltas = 0;
+  /** Views sent whole in the middle of a match, as to somebody who connects again. */
+  double whole = 0;
   /** Views that show a Program copied from an enemy (frm.copy). */
   double borrowed = 0;
 };
@@ -45,6 +50,13 @@ struct Previous {
   base::Null<Snapshot> shared = base::none;
   base::Null<Snapshot> plain = base::none;
 };
+
+/** The message for a seat, built without anything another seat has. */
+std::string plainMessage(const base::Null<Snapshot>& before, const Snapshot& next, const base::Array<sim::ViewEvent>& events) {
+  const auto message = base::make<ViewMessage>({.key = !before.has(), .s = next, .e = events});
+  if (before.has()) message->s = diffSnapshot(*before, next);
+  return encodeMessage(base::create<ServerMessage>(message));
+}
 
 std::string viewText(base::Ref<sim::PlayerView> view) {
   return base::stringify(base::toJson(view));
@@ -96,6 +108,7 @@ Seen play(const Setup& setup) {
   Seen seen;
   const auto definitions = base::create<ShownDefinitions>();
   const auto deltas = base::create<SharedDeltas>();
+  const auto prng = sim::createPrng(setup.seed);
   std::vector<Previous> previous(static_cast<std::size_t>(ctx->seats));
   for (double w = 0; w < setup.windows && world->winner == sim::WINNER_NONE; w++) {
     if (base::mod(w, 100) == 99) lendProgram(world, 0, ctx->teamSize);
@@ -118,11 +131,16 @@ Seen play(const Setup& setup) {
         test::equal(botText, viewText(toPlayerView(plain->snapshot, plain->events)), base::cat("the bot's view, ", where));
 
         auto& before = previous[static_cast<std::size_t>(seat)];
+        if (before.shared.has() && prng->int_(50) == 0) {
+          before = {};
+          seen.whole++;
+        }
+        const auto message = base::make<ViewMessage>({.key = !before.shared.has(), .s = wire->snapshot, .e = wire->events});
         if (before.shared.has()) {
-          test::equal(base::stringify(diffSnapshot(*before.shared, wire->snapshot, deltas)),
-                      base::stringify(diffSnapshot(*before.plain, plain->snapshot)), base::cat("delta, ", where));
+          message->s = diffSnapshot(*before.shared, wire->snapshot, deltas);
           seen.deltas++;
         }
+        test::equal(deltas->encode(*message), plainMessage(before.plain, plain->snapshot, plain->events), base::cat("message, ", where));
         before = {.shared = wire->snapshot, .plain = plain->snapshot};
         given.push(view);
         givenTexts.push(botText);
@@ -219,7 +237,7 @@ Snapshot around(const base::Json& whole) {
 CL_TEST("window views: a duel, every seat in every window, equals the way seat by seat") {
   for (const auto& seed : base::Array<double>{1, 2, 3}) {
     const auto seen = play({.mapId = "backstreet", .modeId = "1v1", .seed = seed, .windows = 400, .allSeatsEvery = 1});
-    test::ok(seen.compared == 800 && seen.deltas == 798, base::cat("compared ", seen.compared));
+    test::ok(seen.compared == 800 && seen.deltas + seen.whole == 798 && seen.whole > 0, base::cat("compared ", seen.compared));
     test::ok(seen.privateEvents > 0, "seats had events of their own");
     test::ok(seen.borrowed > 0, "a copied Program was shown");
   }

@@ -235,8 +235,11 @@ void LiveMatch::boundary(bool toHumans) {
   const double started = base::nowMs();
   const auto ctx = this->ctx;
   const auto world = this->world;
-  if (entry && log) log->window(*entry);
-  entry = base::make<league::LogWindow>({.w = sim::currentWindow(ctx, world), .h = sim::hashWorld(world)});
+  // Only the log has a use for the hash of the world, which costs more than the views of a seat.
+  if (log) {
+    if (entry) log->window(*entry);
+    entry = base::make<league::LogWindow>({.w = sim::currentWindow(ctx, world), .h = sim::hashWorld(world)});
+  }
   perWindow.fill(0);
   stats->windows++;
   auto views = this->views();

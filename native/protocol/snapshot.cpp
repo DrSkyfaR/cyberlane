@@ -176,6 +176,7 @@ static base::Null<ListPatch> listPatch(base::Json a, base::Json b) {
 /** Fields of `next` that differ from `prev`, or null if none does. Both have the same shape. */
 static base::Null<Fields<base::JsonObject>> diffFlat(base::JsonObject prev, base::JsonObject next) {
   base::Null<base::JsonObject> out = base::none;
+  if (prev == next) return out;
   // Both have the same shape: a key usually stands at the same place in the other object, and nothing has to be searched.
   std::size_t position = 0;
   next.eachEntry([&](const std::string& k, const base::Json& now) {
@@ -184,8 +185,9 @@ static base::Null<Fields<base::JsonObject>> diffFlat(base::JsonObject prev, base
     const bool same = beside.name != nullptr && *beside.name == k;
     if (same) position = after;
     const base::Json* old = same ? beside.value : prev.peek(k);
+    if (old != nullptr && sameValue(*old, now)) return true;
     const base::Json before = old != nullptr ? *old : base::Json();
-    if (sameValue(before, now)) return true;
+    if (old == nullptr && sameValue(before, now)) return true;
     if (!out.has()) out = base::JsonObject{};
     const auto patch = listPatch(before, now);
     out->set(k, patch ? base::Json(*patch) : now);
@@ -275,6 +277,42 @@ base::JsonObject SharedDeltas::lists(Snapshot prev, Snapshot next) {
     lastTo = to;
   }
   return *last;
+}
+
+std::string SharedDeltas::encode(const ViewMessage& msg) {
+  // The values stay held until the next tick, so that no other can have come to stand at the address of one of them.
+  const double tick = msg.s["tick"].asNumber();
+  if (tick != writtenAt) written.clear();
+  writtenAt = tick;
+  std::string out;
+  out.reserve(msg.key ? 16384 : 4096);
+  out += msg.key ? R"({"t":"view","key":true,"s":{)" : R"({"t":"view","key":false,"s":{)";
+  const std::size_t start = out.size();
+  msg.s.eachEntry([&](const std::string& key, const base::Json& value) {
+    if (value.isUndefined()) return true;
+    if (out.size() > start) out += ',';
+    base::Json(key).appendTo(out);
+    out += ':';
+    // Of what several seats get only lists are worth the search. `self` is one seat's own.
+    if (!value.isArray()) {
+      value.appendTo(out);
+      return true;
+    }
+    for (const auto& [list, text] : written) {
+      if (list == value) {
+        out += text;
+        return true;
+      }
+    }
+    const std::size_t from = out.size();
+    value.appendTo(out);
+    written.emplace_back(value, out.substr(from));
+    return true;
+  });
+  out += R"(},"e":)";
+  base::toJson(msg.e).appendTo(out);
+  out += '}';
+  return out;
 }
 
 SnapshotDelta diffSnapshot(Snapshot prev, Snapshot next, base::Null<base::Ref<SharedDeltas>> shared) {

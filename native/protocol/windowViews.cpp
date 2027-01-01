@@ -1,5 +1,6 @@
 #include "protocol/windowViews.h"
 
+#include "protocol/jsonLike.h"
 #include "sim/view/view.h"
 
 namespace cl::protocol {
@@ -108,6 +109,28 @@ base::Json selfJson(const base::Ref<sim::SelfView>& self, const ShownDefinitions
   return out;
 }
 
+/** toJson(entities), with the objects of `before` for those that did not change. Both are in the order of the handles. */
+base::JsonArray entitiesLike(const base::Array<base::Ref<sim::EntityView>>& entities, const base::Null<base::JsonArray>& before) {
+  const base::JsonArray out;
+  double at = 0;
+  for (const auto& e : entities.peek()) {
+    while (before.has() && at < before->length() && (*before)[at]["id"].asNumber() < e->id) at++;
+    const bool same = before.has() && at < before->length() && sameAsJson(e, (*before)[at]);
+    out.push(same ? (*before)[at] : base::toJson(e));
+  }
+  return out;
+}
+
+/** The same for the structures, which stand in the map's order. */
+base::JsonArray structuresLike(const base::Array<base::Ref<sim::StructureView>>& structures, const base::Null<base::JsonArray>& before) {
+  const base::JsonArray out;
+  for (double i = 0; i < structures.length(); i++) {
+    const base::Json old = before.has() ? before->get(i).orElse(base::Json{}) : base::Json{};
+    out.push(sameAsJson(structures[i], old) ? old : base::toJson(structures[i]));
+  }
+  return out;
+}
+
 /** As seatEventsOf does it for a seat with events of its own. */
 void sortByTick(const base::Array<sim::ViewEvent>& events) {
   events.sort([](sim::ViewEvent a, sim::ViewEvent b) { return CL_GET(a, tick) - CL_GET(b, tick); });
@@ -154,13 +177,16 @@ base::JsonObject WindowViews::json(Team& t) {
   const auto& v = t.forPeople;
   const base::JsonArray players;
   for (const auto& player : v->players.peek()) players.push(playerJson(player, *definitions));
+  auto& shown = definitions->shown[&t == &teams[0] ? 0 : 1];
+  shown.entities = entitiesLike(v->entities, shown.entities);
+  shown.structures = structuresLike(v->structures, shown.structures);
   t.json = base::JsonObject{{"tick", v->tick},
                             {"window", v->window},
                             {"timeSeconds", v->timeSeconds},
                             {"team", base::toJson(v->team)},
                             {"winner", base::toJson(v->winner)},
-                            {"entities", base::toJson(v->entities)},
-                            {"structures", base::toJson(v->structures)},
+                            {"entities", *shown.entities},
+                            {"structures", *shown.structures},
                             {"zones", base::toJson(v->zones)},
                             {"objectives", base::toJson(v->objectives)},
                             {"players", players}};

@@ -93,6 +93,8 @@ class Json {
   static Json parse(std::string_view text, int maxDepth = kMaxDepth);
   /** `JSON.stringify(value)` and, with an indent, `JSON.stringify(value, null, indent)`. */
   [[nodiscard]] std::string stringify(double indent = 0) const;
+  /** Appends `JSON.stringify(value)` to `out`. */
+  void appendTo(std::string& out) const;
   /** Equal contents, as `assert.deepStrictEqual` sees it: lists and objects by what they contain, NaN equal to NaN. */
   [[nodiscard]] bool deepEquals(const Json& other) const;
   /** A copy that shares nothing with this value (`structuredClone`, `JSON.parse(JSON.stringify(x))`). */

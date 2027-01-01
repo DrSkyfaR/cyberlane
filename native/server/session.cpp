@@ -37,16 +37,17 @@ void Session::sendView(protocol::Snapshot snapshot, base::Array<sim::ViewEvent> 
     return;
   }
   const auto msg = this->encoder->message(snapshot, events, shared);
-  const auto text = protocol::encodeMessage(base::create<protocol::ServerMessage>(msg));
+  const auto text = shared->encode(*msg);
   ws->send(text);
   const auto t = this->traffic;
+  const double length = base::length(text);
   t->viewMessages++;
-  t->viewBytes += base::length(text);
+  t->viewBytes += length;
   if (msg->key) {
     t->keyMessages++;
-    t->keyBytes += base::length(text);
+    t->keyBytes += length;
   }
-  if (base::length(text) > t->maxViewBytes) t->maxViewBytes = base::length(text);
+  if (length > t->maxViewBytes) t->maxViewBytes = length;
 }
 
 }  // namespace cl::server

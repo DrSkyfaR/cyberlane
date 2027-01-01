@@ -90,11 +90,20 @@ class SharedDeltas {
  public:
   /** The part of a delta about the lists: `players`, `structures`, `add`, `upd` and `del`, as far as needed. */
   base::JsonObject lists(Snapshot prev, Snapshot next);
+  /**
+   * The text of a view, as encodeMessage writes it. A list that stood in a view of the same tick already is not written
+   * again: the seats of a team share theirs. It is known by being the same object, never by being alike, so a team only
+   * ever gets the text of its own lists.
+   */
+  std::string encode(const ViewMessage& msg);
 
  private:
   base::Array<base::Json> lastFrom;
   base::Array<base::Json> lastTo;
   base::Null<base::JsonObject> last = base::none;
+  /** The lists written for this tick, with their texts. */
+  std::vector<std::pair<base::Json, std::string>> written;
+  double writtenAt = -1;
 };
 
 /** What changed from `prev` to `next`. The answer is the same with and without `shared`. */

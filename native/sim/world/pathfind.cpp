@@ -19,11 +19,7 @@ constexpr double GOAL_SNAP_RINGS = 16;
 base::Ref<PathScratch> createPathScratch(base::Ref<Grid> grid) {
   const double n = grid->cols * grid->rows;
   return base::make<PathScratch>({
-      .g = base::Int32Array(n),
-      .f = base::Int32Array(n),
-      .parent = base::Int32Array(n),
-      .seen = base::Uint32Array(n),
-      .closed = base::Uint32Array(n),
+      .nodes = std::vector<PathNode>(static_cast<std::size_t>(n)),
       .generation = 0,
       .heap = {},
       .cells = base::Array<double>{},
@@ -40,11 +36,7 @@ namespace {
 class Search {
  public:
   Search(base::Ref<Grid> grid, base::Ref<PathScratch> s, base::Uint8Array nav, double target)
-      : g(s->g.data()),
-        f(s->f.data()),
-        parent(s->parent.data()),
-        seen(s->seen.data()),
-        closed(s->closed.data()),
+      : nodes(s->nodes.data()),
         nav(nav.data()),
         heap(s->heap),
         cols(static_cast<std::int32_t>(grid->cols)),
@@ -52,7 +44,7 @@ class Search {
         goal(static_cast<std::int32_t>(target)),
         goalX(goal % cols),
         goalY(goal / cols),
-        gen(static_cast<std::uint32_t>(++s->generation)) {
+        gen(2 * static_cast<std::uint32_t>(++s->generation)) {
     heap.clear();
   }
 
@@ -61,8 +53,8 @@ class Search {
     reach(start, start % cols, start / cols, 0, -1);
     while (!heap.empty()) {
       const std::int32_t cur = pop();
-      if (closed[cur] == gen) continue;
-      closed[cur] = gen;
+      if (nodes[cur].stamp == gen + 1) continue;
+      nodes[cur].stamp = gen + 1;
       if (cur == goal) return true;
       expand(cur);
     }
@@ -73,28 +65,27 @@ class Search {
   void expand(std::int32_t cur) {
     const std::int32_t x = cur % cols;
     const std::int32_t y = cur / cols;
-    const std::int32_t costHere = g[cur];
+    const std::int32_t costHere = nodes[cur].g;
     // Nav cells never touch the map border (erosion), so the eight neighbours always exist; nothing below checks it.
     if (x < 1 || y < 1 || x >= cols - 1 || y >= rows - 1) throw base::Error("path search: a nav cell on the border of the map");
     for (std::int32_t oy = -1; oy <= 1; oy++) {
       for (std::int32_t ox = -1; ox <= 1; ox++) {
         if (ox == 0 && oy == 0) continue;
         const std::int32_t nb = cur + oy * cols + ox;
-        if (nav[nb] == 0 || closed[nb] == gen) continue;
+        if (nav[nb] == 0) continue;
+        const PathNode& next = nodes[nb];
+        if (next.stamp == gen + 1) continue;
         const bool diagonal = ox != 0 && oy != 0;
         if (diagonal && (nav[cur + ox] == 0 || nav[cur + oy * cols] == 0)) continue;
         const std::int32_t cost = costHere + (diagonal ? DIAGONAL : STRAIGHT);
-        if (seen[nb] == gen && cost >= g[nb]) continue;
+        if (next.stamp == gen && cost >= next.g) continue;
         reach(nb, x + ox, y + oy, cost, cur);
       }
     }
   }
 
   void reach(std::int32_t c, std::int32_t x, std::int32_t y, std::int32_t cost, std::int32_t from) {
-    seen[c] = gen;
-    g[c] = cost;
-    f[c] = cost + octile(x, y);
-    parent[c] = from;
+    nodes[c] = {.f = cost + octile(x, y), .g = cost, .parent = from, .stamp = gen};
     push(c);
   }
 
@@ -106,8 +97,10 @@ class Search {
 
   /** Heap order: lower f first, then the deeper node, then the lower cell index. Total, hence deterministic. */
   [[nodiscard]] bool before(std::int32_t a, std::int32_t b) const {
-    if (f[a] != f[b]) return f[a] < f[b];
-    if (g[a] != g[b]) return g[a] > g[b];
+    const PathNode& na = nodes[a];
+    const PathNode& nb = nodes[b];
+    if (na.f != nb.f) return na.f < nb.f;
+    if (na.g != nb.g) return na.g > nb.g;
     return a < b;
   }
 
@@ -142,11 +135,7 @@ class Search {
     return top;
   }
 
-  std::int32_t* g;
-  std::int32_t* f;
-  std::int32_t* parent;
-  std::uint32_t* seen;
-  std::uint32_t* closed;
+  PathNode* nodes;
   const std::uint8_t* nav;
   std::vector<std::int32_t>& heap;
   std::int32_t cols;
@@ -162,10 +151,10 @@ class Search {
 /** Cell path from start to goal (both nav cells) into s.cells, goal first. Returns false if unreachable. */
 static bool search(base::Ref<Grid> grid, base::Ref<PathScratch> s, double start, double goal, base::Uint8Array nav, base::Int32Array region) {
   if (region[start] != region[goal]) return false;
-  if (s->g.length() != nav.length()) throw base::Error("path search: the buffers belong to another grid");
+  if (static_cast<double>(s->nodes.size()) != nav.length()) throw base::Error("path search: the buffers belong to another grid");
   if (!Search(grid, s, nav, goal).run(static_cast<std::int32_t>(start))) return false;
   s->cells.setLength(0);
-  for (double c = goal; c != -1; c = s->parent[c]) s->cells.push(c);
+  for (auto c = static_cast<std::int32_t>(goal); c != -1; c = s->nodes[static_cast<std::size_t>(c)].parent) s->cells.push(c);
   return true;
 }
 

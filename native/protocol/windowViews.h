@@ -29,6 +29,12 @@ class ShownDefinitions {
   base::Ref<sim::ProgramDef> copyOf(const base::Ref<sim::ProgramDef>& def) const;
   /** The JSON of such a copy, written when the copy was made: what a bot does to the copy does not change it. */
   base::Json jsonOf(const base::Ref<sim::ProgramDef>& copy) const;
+  /** What a team was shown last: a record that stays as it is keeps its JSON object (jsonLike.h). By team, never mixed. */
+  struct Lists {
+    base::Null<base::JsonArray> entities = base::none;
+    base::Null<base::JsonArray> structures = base::none;
+  };
+  mutable std::array<Lists, 2> shown;
 
  private:
   const base::WeakMap<base::Ref<sim::ProgramDef>, base::Ref<sim::ProgramDef>> copies;

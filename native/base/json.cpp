@@ -365,6 +365,10 @@ Json Json::parse(std::string_view text, int maxDepth) {
   return Parser(text).parseDocument(std::min(maxDepth, kMaxDepth));
 }
 
+void Json::appendTo(std::string& out) const {
+  write(out, *this, "", "");
+}
+
 std::string Json::stringify(double indent) const {
   std::string out;
   // JSON.stringify(undefined) is undefined; as text that is the word, which no caller should meet.

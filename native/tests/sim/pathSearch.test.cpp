@@ -137,7 +137,8 @@ void compare(base::Ref<Grid> grid, base::Ref<PathScratch> scratch, base::Ref<Prn
     test::deepEqual(scratch->cells, plain.cells, query);
   }
   bool same = true;
-  for (double c = 0; c < nav.length(); c++) same = same && (scratch->closed[c] == scratch->generation) == (plain.closed[c] == 1);
+  for (double c = 0; c < nav.length(); c++)
+    same = same && (scratch->nodes[static_cast<std::size_t>(c)].stamp == 2 * scratch->generation + 1) == (plain.closed[c] == 1);
   test::ok(same, base::cat("the same cells were looked at: ", query));
 }
 

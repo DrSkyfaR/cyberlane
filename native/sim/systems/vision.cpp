@@ -154,6 +154,7 @@ bool teamSees(base::Ref<MatchContext> ctx, base::Ref<World> world, double team, 
         const double dx = s->x - e->x;
         const double dy = s->y - e->y;
         const double d2 = dx * dx + dy * dy;
+        if (d2 > s->vision * s->vision) continue;
         // Sensors (s.detects) and vis.true_sight see stealth, camouflage, cover, smoke and hidden traps; structures reveal stealth/camouflage.
         const bool detectsAll = s->detects || (s->trueSight > 0 && d2 <= s->trueSight * s->trueSight);
         const bool seesStealth = detectsAll || s->kind == EntityKind::structure;
