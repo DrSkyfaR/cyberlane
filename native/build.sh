@@ -26,9 +26,10 @@
 set -euo pipefail
 ROOT=$(cd "$(dirname "$0")/.." && pwd)
 COMPILER=clang; TYPE=RelWithDebInfo; SANITIZE=OFF; REMOTE=""; EPHEMERAL=0; CACHE=1; DEBUG_INFO=line; LINKER=auto; FORWARD=()
-# One compiler takes up to 3 to 5 GB here: no more at once than the free memory holds.
+# The largest file takes GCC 1.3 GB and Clang 0.6 GB, most take either a third of a GB: with a GB for each job the free
+# memory is enough.
 JOBS=$(nproc); FREE_GB=$(awk '/MemAvailable/ { print int($2 / 1048576) }' /proc/meminfo 2>/dev/null || true)
-if [ -n "$FREE_GB" ]; then FIT=$((FREE_GB / 3)); [ "$FIT" -ge 2 ] || FIT=2; [ "$JOBS" -le "$FIT" ] || JOBS=$FIT; fi
+if [ -n "$FREE_GB" ]; then FIT=$FREE_GB; [ "$FIT" -ge 2 ] || FIT=2; [ "$JOBS" -le "$FIT" ] || JOBS=$FIT; fi
 while [ $# -gt 0 ]; do
   case "$1" in
     --compiler) COMPILER=$2; FORWARD+=("$1" "$2"); shift 2;;
