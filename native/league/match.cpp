@@ -92,6 +92,12 @@ static void collectStructureEvents(base::Ref<sim::MatchContext> ctx, base::Array
   }
 }
 
+base::Ref<sim::PlayerView> botView(base::Ref<sim::MatchContext> ctx, base::Ref<sim::World> world, double seat) {
+  const auto view = sim::buildPlayerView(ctx, world, seat);
+  view->entities.sort([](base::Ref<sim::EntityView> a, base::Ref<sim::EntityView> b) { return a->id - b->id; });
+  return view;
+}
+
 base::Ref<MatchResult> runMatch(base::Ref<MatchContent> content, base::Ref<MatchOptions> options) {
   const auto ctx = sim::createContext(content->map, content->balance, content->mode, content->pricing);
   const auto world = sim::createWorld(ctx, options->seed);
@@ -172,11 +178,7 @@ base::Ref<MatchResult> runMatch(base::Ref<MatchContent> content, base::Ref<Match
     const std::string hash = keepLog ? sim::hashWorld(world) : "";
     const base::Array<base::Ref<sim::CommandEnvelope>> envelopes;
     for (double seat = 0; seat < ctx->seats; seat++) {
-      const auto view = sim::buildPlayerView(ctx, world, seat);
-      // By handle, as protocol::wireView sends them: in the order of creation an Operative always stands before its
-      // illusions, which a script of the league could read and a script on a server cannot.
-      view->entities.sort([](base::Ref<sim::EntityView> a, base::Ref<sim::EntityView> b) { return a->id - b->id; });
-      const auto cmds = bots[seat]->onWindow(view);
+      const auto cmds = bots[seat]->onWindow(botView(ctx, world, seat));
       for (const auto& cmd : cmds) {
         const auto env = sim::submitCommand(ctx, world, seat, base::toJson(cmd));
         if (env) envelopes.push(*env);

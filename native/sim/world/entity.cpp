@@ -315,7 +315,9 @@ static double illusionDraw(base::Ref<World> world, base::Ref<Entity> illusion, d
  *   when it is seen itself (grantOwnAlias);
  * - the owner has been in sight and the illusion joins it: the owner, whose handle does not change for that;
  * - they appear at once, or the illusion was cast in sight, where the owner's own handle may move to it: a draw decides,
- *   and among the owner and all its illusions of this moment every order of the handles is as likely as any other.
+ *   and among the owner and all its illusions of this moment every order of the handles is as likely as any other. Of
+ *   illusions cast in sight one after the other each draws with the owner alone: the newest handle is then more often the
+ *   owner's or the last illusion's than an earlier one's.
  */
 void revealIllusion(base::Ref<World> world, base::Ref<Entity> illusion, double team, bool ownerWasShown, base::Array<base::Ref<Entity>> drawn) {
   const auto owner = getEntity(world, illusion->srcId);
