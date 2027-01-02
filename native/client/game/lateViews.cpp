@@ -98,7 +98,8 @@ void LateViews::carryFrom(base::Ref<sim::PlayerView> view, base::Null<base::Ref<
   if (view->winner.has()) return;
   for (const auto& e : view->entities) {
     if (e->id == self) continue;
-    if (const auto way = this->wayOn(e, view, before)) this->carried.set(e->id, *way);
+    // A speed or a place without end in what the server sent gives no way at all.
+    if (const auto way = this->wayOn(e, view, before); way && base::isFinite(way->x) && base::isFinite(way->y)) this->carried.set(e->id, *way);
   }
 }
 

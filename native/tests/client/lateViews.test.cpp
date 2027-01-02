@@ -180,6 +180,18 @@ CL_TEST("late view: a Program's shot ends at a wall, except on its way to the ne
   test::ok(base::abs(s.drawn(20, 902)->x - s.x - 2) < 1e-9, "no wall stops a bounce");
 }
 
+CL_TEST("late view: a speed without end carries nothing away") {
+  const Scene s;
+  const auto shot = s.unit(s.x);
+  shot->id = 901;
+  shot->kind = sim::EntityViewKind::projectile;
+  shot->subtype = "program";
+  shot->vx = base::Infinity;
+  shot->rangeLeft = 10;
+  s.view(3, {shot});
+  test::equal(s.drawn(8, 901)->x, s.x, "it stays where it was last seen");
+}
+
 CL_TEST("late view: when it comes, nothing jumps and 100 ms later everything is where it belongs") {
   for (const double real : {3 * STEP, 0.0, -3 * STEP}) {
     const Scene s;
