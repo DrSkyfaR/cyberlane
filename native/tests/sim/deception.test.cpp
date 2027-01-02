@@ -107,6 +107,53 @@ CL_TEST("illusions: no rule about handles finds the real body, cast unseen or in
   }
 }
 
+CL_TEST("illusions: of several that appear together with their owner every body has each handle equally often") {
+  const auto illusions = [](base::Ref<Scene> s) {
+    return s->world->entities.filter([](base::Ref<Entity> e) { return e->alive && !e->removed && (e->subtype == "decoy" || e->subtype == "clone"); });
+  };
+  for (const auto& [name, second] : base::Array<std::tuple<std::string, base::Json>>{{"two decoys", decoy()}, {"a decoy and a clone", clone()}}) {
+    for (const bool inSight : {false, true}) {
+      const double rounds = 600;
+      // How often the owner, the first and the second illusion had the roster's handle, the next one and the newest.
+      double had[3][3] = {};
+      for (double i = 0; i < rounds; i++) {
+        const auto s = duel(5);
+        s->world->seed = 1000 + i * 7;
+        place(s, operative(s, A), inSight ? 40 : 20, 20);
+        place(s, operative(s, B), inSight ? 45 : 70, 20);
+        equip(s, B, {active("trick", {decoy(), second})});
+        cast(s, B, "trick", base::make<CastOptions>({.x = inSight ? 40.0 : 60.0, .y = 20}), 1);
+        const auto fakes = illusions(s);
+        test::equal(fakes.length(), 2);
+        if (!inSight) {
+          test::equal(bodies(s, A, B).length(), 0, "cast unseen");
+          for (double k = 0; k < 2; k++) {
+            fakes[k]->x = 42 + k;
+            fakes[k]->y = 20;
+          }
+          operative(s, B)->x = 45;
+          place(s, operative(s, A), 40, 20);
+        }
+        const auto handles = bodies(s, A, B).map([](base::Ref<EntityView> e) { return e->id; });
+        handles.sort([](double a, double b) { return a - b; });
+        test::equal(handles.length(), 3, "all three in sight");
+        test::equal(handles[0], rosterHandle(s, A, B), "the roster's handle is one of them");
+        const base::Array<base::Ref<Entity>> order{operative(s, B), fakes[0], fakes[1]};
+        for (double k = 0; k < 3; k++) {
+          const double place = handles.indexOf(order[k]->alias[0]);
+          test::ok(place >= 0, "every body is shown under its own handle");
+          had[static_cast<int>(k)][static_cast<int>(place)]++;
+        }
+      }
+      // A third of 600 is 200, and 5 standard deviations are 58; the seeds are fixed.
+      for (int k = 0; k < 3; k++)
+        for (int place = 0; place < 3; place++)
+          test::ok(had[k][place] > 142 && had[k][place] < 258, base::cat(name, inSight ? " cast in sight" : " cast unseen", ": body ", k,
+                                                                         " had handle ", place, " ", had[k][place], " of 600 times"));
+    }
+  }
+}
+
 CL_TEST("illusions: the coins of one match do not follow from the first of them") {
   // As the old rule had it, bit by bit the same share of the seed: one seen coin gave all others of the match.
   const auto coinsOf = [](double seed) {

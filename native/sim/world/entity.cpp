@@ -297,26 +297,27 @@ EntityKind shownKind(base::Ref<Entity> e, double team) {
   return isIllusion(e) ? EntityKind::operative : e->kind;
 }
 
-/** A coin that nobody can work out from the tick, the ids and the coins before it, as every one is a new mix of the seed. */
-static bool illusionCoin(base::Ref<World> world, base::Ref<Entity> illusion, double team) {
+/** A number in [0, 1) that nobody can work out from the tick, the ids and the numbers before it: each is a new mix of the seed. */
+static double illusionDraw(base::Ref<World> world, base::Ref<Entity> illusion, double team) {
   const auto h = createHasher();
   h->int_(world->seed);
   h->int_(world->tick);
   h->int_(illusion->id);
   h->int_(team);
-  return createPrng(base::parseInt(base::slice(h->digest(), 0, 8), 16))->next() < 0.5;
+  return createPrng(base::parseInt(base::slice(h->digest(), 0, 8), 16))->next();
 }
 
 /**
- * The first time `team` sees an illusion of an enemy: it gets a handle, and it is settled which of the two bodies carries
- * the one the team already knew. Nothing but what the team saw may follow from that:
+ * The first time `team` sees an illusion of an enemy: it gets a handle, and it is settled which of the bodies carries the
+ * one the team already knew. Nothing but what the team saw may follow from that:
  * - the owner is out of its sight (or in it as a Drone): the illusion, as the owner would if it came into sight. No new
  *   handle is used up, or the one missing in front of the next unit would give the illusion away; the owner gets one
  *   when it is seen itself (grantOwnAlias);
- * - the owner has been in sight and the illusion joins it: the owner, a body in sight never changes its handle;
- * - both appear at once, or the illusion was cast in sight: a coin decides.
+ * - the owner has been in sight and the illusion joins it: the owner, whose handle does not change for that;
+ * - they appear at once, or the illusion was cast in sight, where the owner's own handle may move to it: a draw decides,
+ *   and among the owner and all its illusions of this moment every order of the handles is as likely as any other.
  */
-void revealIllusion(base::Ref<World> world, base::Ref<Entity> illusion, double team, bool ownerWasShown) {
+void revealIllusion(base::Ref<World> world, base::Ref<Entity> illusion, double team, bool ownerWasShown, base::Array<base::Ref<Entity>> drawn) {
   const auto owner = getEntity(world, illusion->srcId);
   const double known = owner ? owner->alias[team] : 0;
   const auto handles = world->teams[team]->entityOfAlias;
@@ -329,11 +330,20 @@ void revealIllusion(base::Ref<World> world, base::Ref<Entity> illusion, double t
   const auto fresh = grantAlias(world, illusion, team);
   if (known == 0) return;
   const bool castNow = world->tick - illusion->aliveSince <= 1;
-  if ((ownerWasShown && !castNow) || !illusionCoin(world, illusion, team)) return;
-  owner->alias.set(team, fresh);
-  illusion->alias.set(team, known);
-  handles.set(fresh, owner->id);
-  handles.set(known, illusion->id);
+  if (ownerWasShown && !castNow) return;
+  // One step of a shuffle (Fisher and Yates): the newcomer changes places with one of the bodies before it or keeps its
+  // own. A coin between the owner and each illusion in turn would leave the newest handle with the owner too often.
+  const auto bodies = drawn.filter([&](base::Ref<Entity> e) { return e->srcId == illusion->srcId; });
+  bodies.unshift(*owner);
+  drawn.push(illusion);
+  const double place = base::floor(illusionDraw(world, illusion, team) * (bodies.length() + 1));
+  if (place == bodies.length()) return;
+  const auto other = bodies[place];
+  const double taken = other->alias[team];
+  other->alias.set(team, fresh);
+  illusion->alias.set(team, taken);
+  handles.set(fresh, other->id);
+  handles.set(taken, illusion->id);
 }
 
 /** The handle of a unit `team` sees as itself: an Operative without one takes its public handle if no illusion holds that. */

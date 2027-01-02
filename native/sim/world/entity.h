@@ -53,9 +53,10 @@ EntityKind shownKind(base::Ref<Entity> e, double team);
 
 /**
  * The first time `team` sees an illusion of an enemy: hands out its handle so that no script can tell it from its owner
- * by it. `ownerWasShown`: the team saw the owner (shownAsItself) already before this tick.
+ * by it. `ownerWasShown`: the team saw the owner (shownAsItself) already before this tick. `drawn`: the illusions whose
+ * handle was drawn together with their owner's at this same moment; the function adds to it, the caller begins it empty.
  */
-void revealIllusion(base::Ref<World> world, base::Ref<Entity> illusion, double team, bool ownerWasShown);
+void revealIllusion(base::Ref<World> world, base::Ref<Entity> illusion, double team, bool ownerWasShown, base::Array<base::Ref<Entity>> drawn);
 
 /** The handle of a unit `team` sees as itself: an Operative without one takes its public handle if no illusion holds that. */
 void grantOwnAlias(base::Ref<World> world, base::Ref<Entity> e, double team);
