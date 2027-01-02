@@ -47,7 +47,8 @@ class HttpResponse {
  public:
   virtual ~HttpResponse() = default;
   virtual void writeHead(double status, base::Record<std::string> headers = {}) = 0;
-  /** Sends the body (with its Content-Length) and finishes the answer. May be called later than the handler returned. */
+  /** Sends the body (with its Content-Length) and finishes the answer. May be called later than the handler returned.
+   * The other side has `HttpServerOptions::requestTimeout` to take it, and `keepAliveTimeout` on a connection kept alive. */
   virtual void end(const std::string& body = "") = 0;
   virtual bool headersSent() = 0;
 };

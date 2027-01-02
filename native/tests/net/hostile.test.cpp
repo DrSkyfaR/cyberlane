@@ -221,6 +221,24 @@ CL_TEST("hostile: a refused connection is dropped although the client never ends
   for (const auto& raw : {noKey, broken, last, refused}) raw->end();
 }
 
+CL_TEST("hostile: a long last answer has the request's time to arrive, not only the time to end") {
+  // More than the system's buffers of both ends take.
+  const std::string answer(32 * 1024 * 1024, 'x');
+  const auto ask = [&](double requestTimeout, double readsAfter) {
+    EchoServer server(base::make<HttpServerOptions>({.requestTimeout = requestTimeout}));
+    server.http->onRequest([&](base::Ref<HttpRequest> /*req*/, base::Ref<HttpResponse> res) { res->end(answer); });
+    server.start();
+    const auto raw = RawClient::open(server.http, "GET /long HTTP/1.1\r\nConnection: close\r\n\r\n");
+    raw->reading = false;
+    runFor(readsAfter);
+    raw->reading = true;
+    test::ok(runUntil([&] { return raw->ended; }, 10000), "ended");
+    return raw->got.size();
+  };
+  test::ok(ask(30000, detail::Stream::LINGER_TIMEOUT + 500) > answer.size(), "a client that was slow to read gets all of it");
+  test::ok(ask(1000, 1500) < answer.size(), "one slower than the server allows does not");
+}
+
 CL_TEST("hostile: an upgrade nobody decides on ends with the request's time") {
   const auto http = createServer(base::make<HttpServerOptions>({.requestTimeout = 200.0}));
   base::Ref<Upgrade> undecided;

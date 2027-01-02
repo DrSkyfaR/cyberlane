@@ -172,7 +172,7 @@ class HttpConn : public Stream {
   bool readHead();
   /** Reads the body `req_` announced; false if it is not complete or was refused. */
   bool readBody();
-  /** Writes what is queued and ends; the other side has LINGER_TIMEOUT to end too. */
+  /** Writes what is queued and ends. The other side has `requestTimeout` to take it, and from then LINGER_TIMEOUT to end too. */
   void finish();
   void armTimer(double ms);
 
@@ -452,7 +452,8 @@ void HttpConn::finish() {
   busy_ = true;
   finished_ = true;
   if (!isOpen()) return;
-  armTimer(LINGER_TIMEOUT);
+  // A long answer over a slow line is still on its way: LINGER_TIMEOUT counts from when it is taken (`onDrained`).
+  armTimer(buffered() > 0 ? server_->requestTimeout : LINGER_TIMEOUT);
   endAfterFlush();
 }
 
@@ -475,6 +476,7 @@ void HttpConn::responded(bool keepAlive) {
 }
 
 void HttpConn::onDrained() {
+  if (finished_) armTimer(LINGER_TIMEOUT);
   if (idle_ && !in_.empty()) onInput();
 }
 
