@@ -292,7 +292,7 @@ class StartServerObject : public RunningServer, public base::Self {
     return "";
   }
 
-  /** What the host reads when its room does not start. */
+  /** What the host reads when its room does not start. The game knows these sentences (client/session/session.cpp). */
   std::string whyNoStart(base::Ref<Room> room, protocol::ErrorCode code) {
     if (code == protocol::ErrorCode::serverFull) return whyNoMatch(room);
     if (code == protocol::ErrorCode::rateLimited)
